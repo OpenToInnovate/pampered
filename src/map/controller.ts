@@ -479,7 +479,7 @@ export async function createMap(
             ],
             "icon-size": ["step", ["get", "point_count"], 0.84, 20, 0.96, 100, 1.08],
             "icon-allow-overlap": true,
-            "icon-ignore-placement": false,
+            "icon-ignore-placement": true,
           },
         });
 
@@ -512,7 +512,7 @@ export async function createMap(
             "icon-anchor": "bottom",
             "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.64, 13.5, 0.84, 17, 1.04],
             "icon-allow-overlap": true,
-            "icon-ignore-placement": false,
+            "icon-ignore-placement": true,
             "icon-padding": 1,
           },
         });
