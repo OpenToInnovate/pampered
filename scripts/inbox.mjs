@@ -50,6 +50,15 @@ function draft(report) {
   } else {
     lines.push("    # No map position in the report — add lat/lon from the note.");
   }
+  const facts = Array.isArray(report.facts) ? report.facts : [];
+  if (facts.includes("inside")) lines.push("    dog_policy: inside");
+  else if (facts.includes("outside")) lines.push("    dog_policy: outside");
+  else if (facts.includes("off_leash")) lines.push("    dog_policy: off_leash");
+  else if (facts.includes("no_dogs")) lines.push("    dog_policy: no");
+  if (facts.includes("water_bowl")) lines.push('    dog_water: "yes"');
+  if (facts.includes("dog_treats")) lines.push('    dog_treats: "yes"');
+  if (facts.includes("dog_menu")) lines.push('    dog_menu: "yes"');
+  if (facts.includes("fenced")) lines.push('    fenced: "yes"');
   lines.push(
     `    notes: >-`,
     `      Visitor report (${report.receivedAt ?? "no timestamp"}): ${report.note}`,

@@ -96,6 +96,8 @@ function publish(place) {
     dogWater: place.dog_water,
     dogTreats: place.dog_treats,
     dogMenu: place.dog_menu,
+    dogConditional: place.dog_conditional,
+    areaHint: place.area_hint,
     fenced: place.fenced,
     lit: place.lit,
     surface: place.surface,
@@ -119,6 +121,44 @@ function publish(place) {
     if (value !== null && value !== undefined && value !== "") rec[key] = value;
   }
   return rec;
+}
+
+/** Fields shown only on venue detail pages (`/p/<id>`) and omitted from map/list selection JSONs to keep homepage transfers fast. */
+const DETAIL_ONLY_FIELDS = new Set([
+  "description",
+  "notes",
+  "osmUpdated",
+  "checkedOn",
+  "cuisine",
+  "dietVegan",
+  "dietVegetarian",
+  "takeaway",
+  "internetAccess",
+  "toilets",
+  "lit",
+  "surface",
+  "fee",
+  "emergency",
+  "indoorSeating",
+  "bookingUrl",
+  "bookingLabel",
+  "email",
+  "operator",
+  "areaHa",
+  "designation",
+  "dogTreats",
+  "dogMenu",
+  "dogConditional",
+]);
+
+function toListRecord(rec) {
+  const out = {};
+  for (const [k, v] of Object.entries(rec)) {
+    if (DETAIL_ONLY_FIELDS.has(k)) continue;
+    if (k === "provenance" && (rec.id.startsWith("osm:") || rec.id.startsWith("ov:"))) continue;
+    out[k] = v;
+  }
+  return out;
 }
 
 function round(n, places) {
@@ -157,6 +197,21 @@ async function loadSource(selections) {
   try {
     const index = JSON.parse(await readFile(indexPath, "utf8"));
     return { mode: "rebuild", index };
+  } catch {
+    /* fall through */
+  }
+
+  // Prefer data/published.json in assemble mode (CI) so 256 venue shards retain all detail-only fields.
+  try {
+    const published = JSON.parse(await readFile(join(ROOT, "data", "published.json"), "utf8"));
+    if (Array.isArray(published?.places) && published.places.length) {
+      log("No data/index.json; assembling shards from committed data/published.json.");
+      return {
+        mode: "assemble",
+        records: published.places,
+        builtAt: published.builtAt ?? new Date().toISOString(),
+      };
+    }
   } catch {
     /* fall through */
   }
@@ -200,13 +255,14 @@ async function main() {
   const builtAt = source.builtAt ?? new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const records = source.mode === "rebuild" ? source.index.places.map(publish) : source.records;
 
-  // Group by selection. A place in two selections appears in both files, which
-  // is what makes toggling a chip a fetch rather than a search over everything.
+  // Group by selection. List JSONs omit detail-only fields (`toListRecord`) so
+  // first-visit selection fetches stay fast, while shards & published.json hold all fields.
   const bySelection = new Map(selections.map((s) => [s.id, []]));
   for (const rec of records) {
+    const slim = toListRecord(rec);
     for (const id of rec.selections) {
       const bucket = bySelection.get(id);
-      if (bucket) bucket.push(rec);
+      if (bucket) bucket.push(slim);
     }
   }
 
@@ -258,7 +314,7 @@ async function main() {
       "notes", "bookingUrl", "bookingLabel", "image", "description", "email",
       "facebook", "wikipedia", "wikidata", "mapillary", "panoramax", "toilets", "operator",
       "cuisine", "outdoorSeating", "indoorSeating", "wheelchair", "internetAccess", "takeaway",
-      "dietVegan", "dietVegetarian", "dogWater", "dogTreats", "dogMenu", "fenced", "lit",
+      "dietVegan", "dietVegetarian", "dogWater", "dogTreats", "dogMenu", "dogConditional", "areaHint", "fenced", "lit",
       "surface", "fee", "emergency", "fhrsId", "fhrsRating", "fhrsDate", "overtureId",
       "neEntity", "sourceUrl", "areaHa", "designation", "extraSources",
       "provenance", "osmUpdated", "checkedOn", "brand", "vetProvider", "rating", "ratingBasis",

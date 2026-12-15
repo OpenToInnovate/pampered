@@ -13,11 +13,19 @@ import FurryPaw from "~/components/FurryPaw";
 import Stars from "~/components/Stars";
 import ReportSheet from "~/components/ReportSheet";
 import { SourceBadge } from "~/components/PlaceCard";
-import { dogPolicyLabel, dogPolicyTone, selection } from "~/content/selections";
-import { formatAddress, formatCheckedDate, joinList, openState } from "~/lib/format";
+import { colourOf, dogPolicyLabel, dogPolicyTone, selection } from "~/content/selections";
+import {
+  displayPlaceName,
+  formatAddress,
+  formatCheckedDate,
+  formatOpeningHoursSchedule,
+  joinList,
+  openState,
+} from "~/lib/format";
 import { placeShard } from "~/lib/place-shard";
 import type { PlaceRecord } from "~/lib/search";
 import { sourceLabel, sourceLinksFor } from "~/lib/sources";
+import { SelectionIcon } from "~/map/icons";
 
 const clientShardCache = new Map<string, Record<string, PlaceRecord>>();
 
@@ -59,6 +67,16 @@ function yesLabel(v: string | undefined): string | null {
   return v.replace(/_/g, " ");
 }
 
+function photoCaption(imageUrl: string): string {
+  if (imageUrl.includes("commons.wikimedia.org")) {
+    return "Photo via Wikimedia Commons; its licence is set by the photographer.";
+  }
+  if (imageUrl.includes("panoramax")) {
+    return "Street photo via Panoramax; open-licence community imagery.";
+  }
+  return "Photo linked from OpenStreetMap; its licence is set by the photographer.";
+}
+
 export default function PlacePage() {
   const params = useParams();
   const location = useLocation();
@@ -71,9 +89,8 @@ export default function PlacePage() {
   const displayName = () => {
     const p = place();
     if (!p) return "Place";
-    if (p.name) return p.name;
     const primary = p.primary ?? p.selections[0];
-    return selection(primary ?? "")?.short ?? selection(primary ?? "")?.label ?? "Place";
+    return displayPlaceName(p, selection(primary ?? "")?.short ?? selection(primary ?? "")?.label ?? "Place");
   };
 
   const sharePlace = async (name: string) => {
@@ -97,10 +114,19 @@ export default function PlacePage() {
 
   return (
     <main class="page place-page">
-      <nav aria-label="Back">
+      <nav class="row place-nav" aria-label="Back">
         <A href={backHref()} class="btn btn-quiet">
-          ← Back to the map
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+          Back to the map
         </A>
+        <span class="spacer" />
+        <Show when={place()}>
+          <button type="button" class="btn btn-quiet" onClick={() => sharePlace(displayName())}>
+            {copied() ? "Link copied ✓" : "Share"}
+          </button>
+        </Show>
       </nav>
 
       <Switch>
@@ -116,29 +142,45 @@ export default function PlacePage() {
         <Match when={place()}>
           {(p) => {
             const open = () => openState(p().openingHours);
+            const schedule = () => formatOpeningHoursSchedule(p().openingHours);
             const shownAs = () =>
               p()
                 .selections.map((id) => selection(id)?.short)
                 .filter(Boolean) as string[];
             const primarySel = () => p().primary ?? p().selections[0] ?? "food-drink";
+            const primaryMeta = () => selection(primarySel());
             const directionsHref = () =>
               `/?to=${encodeURIComponent(p().id)}&sel=${encodeURIComponent(primarySel())}&at=${p().lon.toFixed(5)},${p().lat.toFixed(5)},15&mode=walk`;
             const sourceLinks = () => sourceLinksFor(p());
+
+            const needsFreshnessCheck = () => {
+              if (p().verified === 1 || p().checkedOn) return false;
+              if (p().osmUpdated && p().osmUpdated! < "2024-01-01") return true;
+              return p().source !== "osm";
+            };
+            const staleYear = () => (p().osmUpdated ? p().osmUpdated!.slice(0, 4) : null);
+
             const highlights = () => {
-              const items: { label: string; tone?: "good" | "warn" | "unknown"; href?: string }[] = [];
-              if (p().dogWater === "yes") items.push({ label: "Water bowl", tone: "good" });
-              if (p().dogTreats === "yes") items.push({ label: "Dog treats", tone: "good" });
-              if (p().dogMenu === "yes") items.push({ label: "Dog menu", tone: "good" });
-              if (p().outdoorSeating === "yes") items.push({ label: "Outdoor seating", tone: "good" });
-              if (p().fenced === "yes") items.push({ label: "Fenced", tone: "good" });
-              if (p().lit === "yes") items.push({ label: "Lit at night" });
-              if (p().wheelchair === "yes") items.push({ label: "Step-free access", tone: "good" });
-              if (p().emergency === "yes") items.push({ label: "24h emergency", tone: "warn" });
-              if (p().internetAccess && p().internetAccess !== "no") items.push({ label: "Wi-Fi" });
-              if (p().dietVegan === "yes" || p().dietVegan === "only") items.push({ label: "Vegan options" });
+              const items: { label: string; value: string; tone?: "good" | "warn" | "unknown"; href?: string }[] = [];
+              items.push({
+                label: "Dog access",
+                value: dogPolicyLabel(p().dogPolicy),
+                tone: dogPolicyTone(p().dogPolicy) === "good" ? "good" : "warn",
+              });
+              if (p().dogConditional) items.push({ label: "Seasonal rules", value: p().dogConditional!, tone: "warn" });
+              if (p().dogWater === "yes") items.push({ label: "Water bowl", value: "Available", tone: "good" });
+              if (p().dogTreats === "yes") items.push({ label: "Dog treats", value: "Available", tone: "good" });
+              if (p().dogMenu === "yes") items.push({ label: "Dog menu", value: "Available", tone: "good" });
+              if (p().outdoorSeating === "yes") items.push({ label: "Outdoor seating", value: "Yes", tone: "good" });
+              if (p().indoorSeating === "yes") items.push({ label: "Indoor seating", value: "Yes", tone: "good" });
+              if (p().fenced === "yes") items.push({ label: "Enclosure", value: "Fenced", tone: "good" });
+              if (p().lit === "yes") items.push({ label: "Lighting", value: "Lit at night" });
+              if (p().wheelchair === "yes") items.push({ label: "Access", value: "Step-free", tone: "good" });
+              if (p().emergency === "yes") items.push({ label: "Out of hours", value: "24h emergency", tone: "warn" });
               if (p().fhrsId && p().fhrsRating) {
                 items.push({
-                  label: `Hygiene ${p().fhrsRating}/5`,
+                  label: "Food hygiene",
+                  value: `FSA ${p().fhrsRating}/5`,
                   tone: Number(p().fhrsRating) >= 4 ? "good" : "unknown",
                   href: `https://ratings.food.gov.uk/business/${encodeURIComponent(p().fhrsId!)}`,
                 });
@@ -154,7 +196,16 @@ export default function PlacePage() {
                   content={`${displayName()}: ${dogPolicyLabel(p().dogPolicy)}. ${formatAddress({ street: p().street, city: p().city, postcode: p().postcode })}`}
                 />
 
-                <header class="stack">
+                <header class="stack place-hero">
+                  <div class="row place-hero-kicker">
+                    <span class="place-card-icon" style={{ "--chip-colour": colourOf(primarySel()) }}>
+                      <SelectionIcon name={primaryMeta()?.icon ?? "paw"} size={16} />
+                    </span>
+                    <span class="tiny muted" style={{ "font-weight": 700 }}>
+                      {primaryMeta()?.short ?? "Place"}
+                    </span>
+                    <SourceBadge source={p().source} verified={p().verified === 1} />
+                  </div>
                   <h1>{displayName()}</h1>
                   <div class="row place-card-pills">
                     <span class={`pill ${toneClass(dogPolicyTone(p().dogPolicy))}`}>
@@ -164,15 +215,14 @@ export default function PlacePage() {
                     {p().selections.includes("vet") && p().rating != null && (
                       <Stars value={p().rating!} basis={p().ratingBasis} />
                     )}
-                    <SourceBadge source={p().source} verified={p().verified === 1} />
                   </div>
-                  {(p().street || p().city || p().postcode) && (
-                    <p class="muted">
-                      {formatAddress({ street: p().street, city: p().city, postcode: p().postcode })}
+                  {(p().street || p().city || p().postcode || p().areaHint) && (
+                    <p class="muted" style={{ margin: 0 }}>
+                      {formatAddress({ street: p().street, city: p().city ?? p().areaHint, postcode: p().postcode })}
                     </p>
                   )}
 
-                  <div class="row place-actions">
+                  <div class="row place-actions place-actions-desktop">
                     <A href={directionsHref()} class="btn btn-primary">
                       <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <polygon points="3 11 22 2 13 21 11 13 3 11" />
@@ -189,41 +239,8 @@ export default function PlacePage() {
                         Website ↗
                       </a>
                     </Show>
-                    <button type="button" class="btn" onClick={() => sharePlace(displayName())}>
-                      {copied() ? "Link copied" : "Share"}
-                    </button>
                   </div>
                 </header>
-
-                <Show when={highlights().length > 0}>
-                  <section aria-label="Highlights">
-                    <div class="row place-card-pills place-highlights">
-                      <For each={highlights()}>
-                        {(h) => (
-                          <Show
-                            when={h.href}
-                            fallback={
-                              <span class={`pill ${h.tone === "good" ? "pill-good" : h.tone === "warn" ? "pill-warn" : "pill-unknown"}`}>
-                                {h.label}
-                              </span>
-                            }
-                          >
-                            {(href) => (
-                              <a
-                                href={href()}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class={`pill pill-link ${h.tone === "good" ? "pill-good" : "pill-unknown"}`}
-                              >
-                                {h.label} ↗
-                              </a>
-                            )}
-                          </Show>
-                        )}
-                      </For>
-                    </div>
-                  </section>
-                </Show>
 
                 {p().image && !photoBroken() && (
                   <figure class="place-photo">
@@ -235,7 +252,7 @@ export default function PlacePage() {
                       onError={() => setPhotoBroken(true)}
                     />
                     <figcaption class="tiny muted">
-                      Photo linked from OpenStreetMap; its licence is set by the photographer.{" "}
+                      {photoCaption(p().image!)}{" "}
                       <a href={p().image} rel="noopener noreferrer" target="_blank">
                         See the original
                       </a>
@@ -243,6 +260,34 @@ export default function PlacePage() {
                     </figcaption>
                   </figure>
                 )}
+
+                <section aria-label="Dog-friendly summary">
+                  <h2>At a glance</h2>
+                  <div class="place-glance-grid">
+                    <For each={highlights()}>
+                      {(h) => (
+                        <Show
+                          when={h.href}
+                          fallback={
+                            <div class="place-glance-item">
+                              <span class="tiny muted">{h.label}</span>
+                              <strong class={h.tone === "good" ? "tone-good" : h.tone === "warn" ? "tone-warn" : ""}>
+                                {h.value}
+                              </strong>
+                            </div>
+                          }
+                        >
+                          {(href) => (
+                            <a href={href()} target="_blank" rel="noopener noreferrer" class="place-glance-item place-glance-link">
+                              <span class="tiny muted">{h.label}</span>
+                              <strong class={h.tone === "good" ? "tone-good" : ""}>{h.value} ↗</strong>
+                            </a>
+                          )}
+                        </Show>
+                      )}
+                    </For>
+                  </div>
+                </section>
 
                 {p().description && (
                   <section aria-label="About">
@@ -258,15 +303,32 @@ export default function PlacePage() {
                   </section>
                 )}
 
+                <Show when={p().openingHours}>
+                  <section aria-label="Opening hours">
+                    <h2>Opening hours</h2>
+                    <Show
+                      when={schedule()}
+                      fallback={<p class="muted">{p().openingHours}</p>}
+                    >
+                      {(rows) => (
+                        <ul class="schedule-list">
+                          <For each={rows()}>
+                            {(r) => (
+                              <li class="schedule-row" classList={{ "schedule-today": r.isToday }}>
+                                <span>{r.days}</span>
+                                <span>{r.hours}</span>
+                              </li>
+                            )}
+                          </For>
+                        </ul>
+                      )}
+                    </Show>
+                  </section>
+                </Show>
+
                 <section aria-label="Details">
                   <h2>Details</h2>
                   <dl class="facts">
-                    {p().openingHours && (
-                      <>
-                        <dt>Hours</dt>
-                        <dd>{p().openingHours}</dd>
-                      </>
-                    )}
                     {p().phone && (
                       <>
                         <dt>Phone</dt>
@@ -287,7 +349,7 @@ export default function PlacePage() {
                     )}
                     {p().selections.includes("vet") && p().rating != null && (
                       <>
-                        <dt>Details</dt>
+                        <dt>Details score</dt>
                         <dd>
                           <Stars value={p().rating!} basis={p().ratingBasis} />{" "}
                           <span class="tiny muted">
@@ -306,40 +368,10 @@ export default function PlacePage() {
                         <dd>{p().cuisine?.replace(/;/g, ", ")}</dd>
                       </>
                     )}
-                    {p().outdoorSeating && (
-                      <>
-                        <dt>Outside seating</dt>
-                        <dd>{yesLabel(p().outdoorSeating)}</dd>
-                      </>
-                    )}
-                    {p().indoorSeating && (
-                      <>
-                        <dt>Indoor seating</dt>
-                        <dd>{yesLabel(p().indoorSeating)}</dd>
-                      </>
-                    )}
-                    {p().wheelchair && (
-                      <>
-                        <dt>Step-free</dt>
-                        <dd>{yesLabel(p().wheelchair)}</dd>
-                      </>
-                    )}
-                    {p().fenced && (
-                      <>
-                        <dt>Fenced</dt>
-                        <dd>{yesLabel(p().fenced)}</dd>
-                      </>
-                    )}
                     {p().surface && (
                       <>
                         <dt>Surface</dt>
                         <dd>{p().surface?.replace(/_/g, " ")}</dd>
-                      </>
-                    )}
-                    {p().lit && (
-                      <>
-                        <dt>Lighting</dt>
-                        <dd>{yesLabel(p().lit)}</dd>
                       </>
                     )}
                     {p().fee && (
@@ -386,21 +418,6 @@ export default function PlacePage() {
                         </dd>
                       </>
                     )}
-                    {p().fhrsId && (
-                      <>
-                        <dt>Food hygiene</dt>
-                        <dd>
-                          <a
-                            href={`https://ratings.food.gov.uk/business/${encodeURIComponent(p().fhrsId!)}`}
-                            rel="noopener noreferrer"
-                            target="_blank"
-                          >
-                            {p().fhrsRating ? `Rating ${p().fhrsRating}/5` : `FHRS #${p().fhrsId}`}
-                            {p().fhrsDate ? ` (${formatCheckedDate(p().fhrsDate) ?? p().fhrsDate})` : ""} ↗
-                          </a>
-                        </dd>
-                      </>
-                    )}
                     {shownAs().length > 0 && (
                       <>
                         <dt>Shown as</dt>
@@ -410,19 +427,43 @@ export default function PlacePage() {
                   </dl>
                 </section>
 
-                <section aria-label="Improve this place">
-                  <button type="button" class="btn report-open" onClick={() => setReporting(true)}>
-                    <FurryPaw size={16} />
-                    Add a detail / report change
-                  </button>
-                  <p class="tiny muted">
-                    Two minutes, no account. Reports reach OpenStreetMap volunteers and our
-                    inbox; checked facts are published for everyone.
-                  </p>
-                </section>
+                <Show when={needsFreshnessCheck()}>
+                  <section class="freshness-card" aria-label="Freshness check">
+                    <div class="stack" style={{ gap: "6px" }}>
+                      <strong>
+                        {staleYear()
+                          ? `Last updated in OpenStreetMap in ${staleYear()} — visited recently?`
+                          : "Details come from an open dataset — visited recently?"}
+                      </strong>
+                      <p class="tiny muted" style={{ margin: 0 }}>
+                        Confirm dog policy, water bowls, or opening status in two taps. Nothing changes
+                        until a human checks it.
+                      </p>
+                      <div>
+                        <button type="button" class="btn report-open" onClick={() => setReporting(true)}>
+                          <FurryPaw size={16} />
+                          Confirm or update details
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                </Show>
+
+                <Show when={!needsFreshnessCheck()}>
+                  <section aria-label="Improve this place" style={{ "margin-top": "20px" }}>
+                    <button type="button" class="btn report-open" onClick={() => setReporting(true)}>
+                      <FurryPaw size={16} />
+                      Add a detail / report change
+                    </button>
+                    <p class="tiny muted">
+                      Two minutes, no account. Reports reach OpenStreetMap volunteers and our
+                      inbox; checked facts are published for everyone.
+                    </p>
+                  </section>
+                </Show>
 
                 {p().bookingUrl && (
-                  <section aria-label="Booking">
+                  <section aria-label="Booking" style={{ "margin-top": "16px" }}>
                     <a href={p().bookingUrl} class="btn btn-primary" rel="noopener noreferrer" target="_blank">
                       {p().bookingLabel ?? "Book"} ↗
                     </a>
@@ -435,7 +476,7 @@ export default function PlacePage() {
 
                 <section aria-label="Data sources" class="stack">
                   <h2>Data sources</h2>
-                  <p class="tiny muted">
+                  <p class="tiny muted" style={{ margin: 0 }}>
                     Primary source: <strong>{sourceLabel(p().source)}</strong>. Every upstream record
                     for this venue is linked directly below.
                   </p>
@@ -461,10 +502,10 @@ export default function PlacePage() {
                     </div>
                   </Show>
                   <Show when={p().provenance}>
-                    <p class="tiny muted">Record: <code>{p().provenance}</code></p>
+                    <p class="tiny muted" style={{ margin: 0 }}>Record: <code>{p().provenance}</code></p>
                   </Show>
                   <Show when={p().source === "osm"}>
-                    <p class="tiny muted">
+                    <p class="tiny muted" style={{ margin: 0 }}>
                       Something wrong?{" "}
                       <a
                         href={
@@ -480,6 +521,25 @@ export default function PlacePage() {
                     </p>
                   </Show>
                 </section>
+
+                <div class="place-sticky-bar" role="region" aria-label="Quick actions">
+                  <A href={directionsHref()} class="btn btn-primary">
+                    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <polygon points="3 11 22 2 13 21 11 13 3 11" />
+                    </svg>
+                    Directions
+                  </A>
+                  <Show when={p().phone}>
+                    <a href={`tel:${(p().phone ?? "").replace(/\s+/g, "")}`} class="btn">
+                      Call
+                    </a>
+                  </Show>
+                  <Show when={p().website}>
+                    <a href={p().website} class="btn" rel="noopener noreferrer" target="_blank">
+                      Website ↗
+                    </a>
+                  </Show>
+                </div>
               </>
             );
           }}

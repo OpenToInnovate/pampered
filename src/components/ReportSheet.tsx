@@ -1,27 +1,19 @@
 /**
- * The paw report sheet. A couple of clicks from any place: pick what changed,
- * say it in a sentence, send. No account, no cookies, nothing collected but
- * the words the visitor typed and where they typed them about.
- *
- * Two publication channels, both visible in the sheet:
- *   - the inbox (POST /report), reviewed by us and published through the
- *     curated pipeline once somebody checks it;
- *   - a prefilled OpenStreetMap note, where OSM volunteers review it and every
- *     OSM consumer benefits. The OSM link is offered in every state — success,
- *     failure, offline — because a report that can dead-end is a report lost.
- *
- * Errors say what went wrong and what to do instead; "say what went wrong" is
- * the rule the empty-page outage taught this repo.
+ * The paw report sheet. A couple of clicks from any place (or directly from the
+ * map to suggest a missing place): pick what changed, optionally tap quick
+ * facts, say it in a sentence, send.
  */
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import FurryPaw from "~/components/FurryPaw";
 import {
   NOTE_MAX,
   NOTE_MIN,
+  REPORT_FACTS,
   REPORT_KINDS,
   osmEditUrl,
   osmNoteUrl,
   validateReport,
+  type ReportFact,
 } from "~/lib/report";
 import type { ReportInput } from "~/lib/report";
 
@@ -30,10 +22,13 @@ export interface ReportPlace {
   name?: string | null;
   lat?: number;
   lon?: number;
+  initialKind?: string;
 }
 
 export default function ReportSheet(props: { place: ReportPlace; onClose: () => void }) {
-  const [kind, setKind] = createSignal<string>(REPORT_KINDS[0].id);
+  const [kind, setKind] = createSignal<string>(props.place.initialKind ?? REPORT_KINDS[0].id);
+  const [customName, setCustomName] = createSignal(props.place.name ?? "");
+  const [facts, setFacts] = createSignal<ReportFact[]>([]);
   const [note, setNote] = createSignal("");
   const [sending, setSending] = createSignal(false);
   const [done, setDone] = createSignal(false);
@@ -51,14 +46,23 @@ export default function ReportSheet(props: { place: ReportPlace; onClose: () => 
     onCleanup(() => window.removeEventListener("keydown", onKey));
   });
 
+  const visibleFacts = createMemo(() => {
+    if (kind() === "closed") return REPORT_FACTS.filter((f) => f.id === "closed" || f.id === "confirmed_open");
+    return REPORT_FACTS.filter((f) => f.id !== "closed");
+  });
+
+  const toggleFact = (id: ReportFact) => {
+    setFacts((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id].slice(0, 6)));
+  };
+
   const asReport = (): ReportInput => ({
     kind: kind(),
     note: note(),
+    facts: facts(),
     placeId: props.place.id,
-    placeName: props.place.name ?? undefined,
+    placeName: (kind() === "new" && !props.place.name ? customName().trim() : props.place.name) ?? undefined,
     lat: props.place.lat,
     lon: props.place.lon,
-    // The honeypot's value rides along so the shared validator can trip on it.
     website: honeypot?.value ?? "",
   });
 
@@ -108,7 +112,7 @@ export default function ReportSheet(props: { place: ReportPlace; onClose: () => 
     }
   };
 
-  const placeLabel = () => props.place.name ?? "this place";
+  const placeLabel = () => props.place.name ?? (kind() === "new" ? "a new place" : "this place");
 
   return (
     <div class="report-backdrop" onClick={(e) => e.target === e.currentTarget && props.onClose()}>
@@ -125,7 +129,9 @@ export default function ReportSheet(props: { place: ReportPlace; onClose: () => 
             aria-label="Close report form"
             onClick={props.onClose}
           >
-            ×
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
           </button>
         </div>
 
@@ -155,7 +161,7 @@ export default function ReportSheet(props: { place: ReportPlace; onClose: () => 
             </div>
           }
         >
-          <p class="muted tiny">
+          <p class="muted tiny" style={{ margin: 0 }}>
             Checked facts reach everyone; nothing is published unchecked. Two minutes, no account.
           </p>
 
@@ -164,7 +170,7 @@ export default function ReportSheet(props: { place: ReportPlace; onClose: () => 
               <button
                 ref={k.id === REPORT_KINDS[0].id ? firstChip : undefined}
                 type="button"
-                class="chip"
+                class="chip chip-sm"
                 classList={{ "chip-active": kind() === k.id }}
                 aria-pressed={kind() === k.id}
                 style={{ "--chip-colour": "var(--accent)" }}
@@ -175,13 +181,50 @@ export default function ReportSheet(props: { place: ReportPlace; onClose: () => 
             ))}
           </div>
 
+          <Show when={kind() === "new" && !props.place.name}>
+            <label class="stack report-name-label">
+              <span class="tiny muted">Place name (optional)</span>
+              <input
+                type="text"
+                class="report-name-input"
+                placeholder="e.g. The Barking Dog Pub"
+                value={customName()}
+                onInput={(e) => setCustomName(e.currentTarget.value)}
+                maxlength={120}
+              />
+            </label>
+          </Show>
+
+          <div class="stack" style={{ gap: "6px" }}>
+            <span class="tiny muted">Quick facts (optional)</span>
+            <div class="report-kinds" role="group" aria-label="Quick facts">
+              <For each={visibleFacts()}>
+                {(f) => {
+                  const active = () => facts().includes(f.id);
+                  return (
+                    <button
+                      type="button"
+                      class="chip chip-sm"
+                      classList={{ "chip-active": active() }}
+                      aria-pressed={active()}
+                      style={{ "--chip-colour": "var(--good)" }}
+                      onClick={() => toggleFact(f.id)}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                }}
+              </For>
+            </div>
+          </div>
+
           <label class="stack report-note-label">
             <span class="sr-only">What did you see?</span>
             <textarea
               aria-label="What did you see?"
               placeholder={
                 kind() === "new"
-                  ? "Name, street, and why a dog walker would care…"
+                  ? "Street, town, and why a dog walker would care…"
                   : "What did you see? Say what is true now — bowls, seating, policy…"
               }
               value={note()}
@@ -232,7 +275,7 @@ export default function ReportSheet(props: { place: ReportPlace; onClose: () => 
 
           <Show when={kind() === "new" && osmEditor()}>
             {(url) => (
-              <p class="tiny muted">
+              <p class="tiny muted" style={{ margin: 0 }}>
                 Adding a place?{" "}
                 <a href={url()} rel="noopener" target="_blank">
                   Open the OSM editor at this spot

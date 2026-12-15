@@ -26,7 +26,36 @@ export function formatWalkTime(metres: number | null | undefined): string {
   return rest ? `${hours} h ${rest} min walk` : `${hours} h walk`;
 }
 
+/**
+ * Display name for a venue or utility pin. Never leaves an unnamed dog park
+ * as an indistinguishable bare "Dog parks" row when locality context exists.
+ */
+export function displayPlaceName(
+  place: {
+    name?: string | null;
+    city?: string | null;
+    areaHint?: string | null;
+    street?: string | null;
+    postcode?: string | null;
+  },
+  fallbackLabel = "Place",
+): string {
+  const named = place.name?.trim();
+  if (named) return named;
+  const locality = place.city ?? place.areaHint ?? place.street ?? place.postcode;
+  return locality ? `${fallbackLabel} · ${locality}` : fallbackLabel;
+}
+
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] as const;
+const DAY_FULL: Record<string, string> = {
+  Mo: "Monday",
+  Tu: "Tuesday",
+  We: "Wednesday",
+  Th: "Thursday",
+  Fr: "Friday",
+  Sa: "Saturday",
+  Su: "Sunday",
+};
 
 /** Every venue this site lists is in Great Britain, so "open now" is British time. */
 const BRITISH_CLOCK = new Intl.DateTimeFormat("en-GB", {
@@ -38,7 +67,7 @@ const BRITISH_CLOCK = new Intl.DateTimeFormat("en-GB", {
 });
 
 /** The day (0 = Monday) and minute of the day in Britain at this instant, whatever the visitor's clock says. */
-function britishDayAndMinute(at: Date): { dayIdx: number; minutes: number } {
+export function britishDayAndMinute(at: Date): { dayIdx: number; minutes: number } {
   const parts = Object.fromEntries(BRITISH_CLOCK.formatToParts(at).map((p) => [p.type, p.value]));
   const dayIdx = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(parts.weekday ?? "");
   return { dayIdx, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
@@ -47,10 +76,9 @@ function britishDayAndMinute(at: Date): { dayIdx: number; minutes: number } {
 /**
  * The single most useful line on the whole site: is it open, and until when.
  *
- * OSM's `opening_hours` syntax is a rabbit hole and parsing all of it is a
- * library's worth of work. What we do instead is ask the parts that are simple
- * and answer them, and say nothing at all when we cannot tell — which is the
- * honest thing to do rather than guessing from a photo of the front door.
+ * Supports single and comma-separated split shifts (`Mo-Fr 12:00-15:00, 17:30-23:00`),
+ * `24/7`, `closed`, `Mo off`, `PH off`, and overnight bars (`18:00-02:00`), while
+ * returning `null` for unparseable rules rather than guessing.
  */
 export function openState(
   hours: string | null | undefined,
@@ -61,45 +89,177 @@ export function openState(
   if (/^24\/7$/i.test(text)) return { label: "Open 24 hours", tone: "good" };
   if (/^closed\b/i.test(text)) return { label: "Closed", tone: "bad" };
 
-  // 0 = Monday, matching OSM's Mo-Su order rather than JavaScript's Su-Sa. Read
-  // in British time: a pub in Brighton is shut or open by London's clock, not by
-  // the clock on the phone of someone in another timezone.
   const { dayIdx, minutes: minutesNow } = britishDayAndMinute(at);
 
-  // One rule per semicolon. The first rule whose days include today wins, which
-  // is how OSM orders them ("Mo-Fr 09:00-17:00; Sa 10:00-14:00; Su off").
-  for (const part of text.split(";")) {
-    const rule = part.trim();
+  for (const rawPart of text.split(";")) {
+    const rule = rawPart.trim();
     if (!rule) continue;
 
+    // Ignore standalone public holiday rules when matching regular weekdays
+    if (/^PH\b/i.test(rule)) continue;
+
     const off = /^([A-Za-z,-]+)\s+off$/i.exec(rule);
-    if (off && dayMatches(off[1]!, dayIdx)) {
-      return { label: "Closed today", tone: "bad" };
+    if (off) {
+      const cleanedDays = stripPhTokens(off[1]!);
+      if (cleanedDays && dayMatches(cleanedDays, dayIdx)) {
+        return { label: "Closed today", tone: "bad" };
+      }
+      continue;
     }
 
-    const m = /^([A-Za-z,-]+)?\s*([0-9]{1,2}:[0-9]{2})\s*-\s*([0-9]{1,2}:[0-9]{2})/.exec(rule);
-    if (!m) continue;
-    const [, dayPart, opens, closes] = m;
-    if (dayPart && !dayMatches(dayPart, dayIdx)) continue;
+    const headerMatch = /^(?:([A-Za-z,-]+(?:\s*,\s*PH)?)\s+)?(.+)$/.exec(rule);
+    if (!headerMatch) continue;
+    const rawDayPart = headerMatch[1]?.trim();
+    const rest = headerMatch[2]!.trim();
 
-    const from = toMinutes(opens!);
-    const to = toMinutes(closes!);
-    if (from == null || to == null) continue;
+    if (rawDayPart) {
+      const cleanedDays = stripPhTokens(rawDayPart);
+      if (!cleanedDays || !dayMatches(cleanedDays, dayIdx)) continue;
+    }
 
-    // "22:00-02:00" is a bar, not a typo.
-    const overnight = to <= from;
-    const openNow = overnight
-      ? minutesNow >= from || minutesNow <= to
-      : minutesNow >= from && minutesNow <= to;
+    // Parse one or more comma-separated time spans (e.g. "12:00-14:30, 17:30-23:00")
+    const spans: { from: number; to: number; opens: string; closes: string }[] = [];
+    for (const seg of rest.split(",")) {
+      const m = /^\s*([0-9]{1,2}:[0-9]{2})\s*[-–]\s*([0-9]{1,2}:[0-9]{2})(?:\s*"[^"]*")?\s*$/.exec(
+        seg.trim(),
+      );
+      if (!m) {
+        spans.length = 0;
+        break;
+      }
+      const from = toMinutes(m[1]!);
+      const to = toMinutes(m[2]!);
+      if (from == null || to == null) {
+        spans.length = 0;
+        break;
+      }
+      spans.push({ from, to, opens: m[1]!, closes: m[2]! });
+    }
+    if (!spans.length) continue;
 
-    if (openNow) return { label: `Open until ${closes}`, tone: "good" };
-    const soon = !overnight && minutesNow < from && from - minutesNow <= 60;
-    return { label: soon ? `Opens ${opens}` : `Closed · opens ${opens}`, tone: soon ? "warn" : "bad" };
+    for (const sp of spans) {
+      const overnight = sp.to <= sp.from && sp.to !== 24 * 60;
+      const openNow = overnight
+        ? minutesNow >= sp.from || minutesNow <= sp.to
+        : minutesNow >= sp.from && minutesNow <= sp.to;
+      if (openNow) {
+        const closeLabel = sp.closes === "24:00" ? "midnight" : sp.closes;
+        return { label: `Open until ${closeLabel}`, tone: "good" };
+      }
+    }
+
+    const nextSpan = spans.find((sp) => minutesNow < sp.from);
+    if (nextSpan) {
+      const soon = nextSpan.from - minutesNow <= 60;
+      return {
+        label: soon ? `Opens ${nextSpan.opens}` : `Closed · opens ${nextSpan.opens}`,
+        tone: soon ? "warn" : "bad",
+      };
+    }
+
+    return { label: `Closed · opens ${spans[0]!.opens}`, tone: "bad" };
   }
   return null;
 }
 
-/** "Mo", "Mo-Fr" and "Mo,We,Fr" against a 0=Moronday index. Anything unparseable
+export interface ScheduleRow {
+  days: string;
+  hours: string;
+  isToday: boolean;
+}
+
+/**
+ * Format OSM `opening_hours` into clean readable rows for the venue detail page.
+ * Returns null when the string is too irregular so the page falls back honestly.
+ */
+export function formatOpeningHoursSchedule(
+  hours: string | null | undefined,
+  at: Date = new Date(),
+): ScheduleRow[] | null {
+  const text = hours?.trim();
+  if (!text) return null;
+  if (/^24\/7$/i.test(text)) {
+    return [{ days: "Every day", hours: "Open 24 hours", isToday: true }];
+  }
+
+  const { dayIdx } = britishDayAndMinute(at);
+  const rows: ScheduleRow[] = [];
+
+  for (const rawPart of text.split(";")) {
+    const rule = rawPart.trim();
+    if (!rule) continue;
+
+    const m = /^([A-Za-z,-]+(?:\s*,\s*PH)?)?\s*(.+)$/.exec(rule);
+    if (!m) return null;
+    const rawDays = m[1]?.trim() ?? "Mo-Su";
+    const body = m[2]!.trim();
+
+    if (/^PH$/i.test(rawDays)) {
+      rows.push({
+        days: "Bank holidays",
+        hours: /^off$/i.test(body) ? "Closed" : body,
+        isToday: false,
+      });
+      continue;
+    }
+
+    const cleanDays = stripPhTokens(rawDays);
+    if (!cleanDays) return null;
+
+    const dayLabel = formatDayExpression(cleanDays);
+    if (!dayLabel) return null;
+
+    const hoursLabel = /^off$/i.test(body)
+      ? "Closed"
+      : body.replace(/\s*-\s*/g, "–").replace(/\s*,\s*/g, ", ");
+
+    rows.push({
+      days: dayLabel,
+      hours: hoursLabel,
+      isToday: dayMatches(cleanDays, dayIdx),
+    });
+  }
+
+  return rows.length ? rows : null;
+}
+
+function formatDayExpression(expr: string): string | null {
+  const parts: string[] = [];
+  for (const token of expr.split(",")) {
+    const t = token.trim();
+    if (!t) continue;
+    if (t === "Mo-Su") return "Every day";
+    if (t === "Mo-Fr") {
+      parts.push("Mon–Fri");
+      continue;
+    }
+    if (t === "Sa-Su") {
+      parts.push("Sat–Sun");
+      continue;
+    }
+    const range = t.split("-").map((s) => s.trim());
+    if (range.length === 1) {
+      if (!DAY_FULL[range[0]!]) return null;
+      parts.push(DAY_FULL[range[0]!]!);
+    } else if (range.length === 2) {
+      if (!DAY_FULL[range[0]!] || !DAY_FULL[range[1]!]) return null;
+      parts.push(`${range[0]!.replace("Mo", "Mon").replace("Tu", "Tue").replace("We", "Wed").replace("Th", "Thu").replace("Fr", "Fri").replace("Sa", "Sat").replace("Su", "Sun")}–${range[1]!.replace("Mo", "Mon").replace("Tu", "Tue").replace("We", "Wed").replace("Th", "Thu").replace("Fr", "Fri").replace("Sa", "Sat").replace("Su", "Sun")}`);
+    } else {
+      return null;
+    }
+  }
+  return parts.length ? parts.join(", ") : null;
+}
+
+function stripPhTokens(part: string): string {
+  return part
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s && !/^PH$/i.test(s))
+    .join(",");
+}
+
+/** "Mo", "Mo-Fr" and "Mo,We,Fr" against a 0=Monday index. Anything unparseable
     is treated as not matching, because guessing a venue open is worse than silence. */
 function dayMatches(part: string, dayIdx: number): boolean {
   for (const token of part.split(",")) {
@@ -124,7 +284,10 @@ function dayMatches(part: string, dayIdx: number): boolean {
 function toMinutes(hhmm: string): number | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
   if (!m) return null;
-  return Number(m[1]) * 60 + Number(m[2]);
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 24 || min > 59) return null;
+  return h * 60 + min;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

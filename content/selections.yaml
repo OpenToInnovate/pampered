@@ -61,11 +61,26 @@ selections:
     osm:
       any:
         - tags:
-            amenity: [pub, bar, restaurant, biergarten, cafe, ice_cream, fast_food]
+            amenity: [pub, bar, restaurant, biergarten, cafe, ice_cream, fast_food, food_court]
             dog: [yes, permitted, designated, inside, outside, leashed]
         - tags:
-            shop: [coffee, bakery]
+            shop: [coffee, bakery, tea, pastry, farm, delicatessen]
             dog: [yes, permitted, designated, inside, outside, leashed]
+        - tags:
+            craft: [brewery]
+            dog: [yes, permitted, designated, inside, outside, leashed]
+        - tags:
+            amenity: [pub, bar, restaurant, biergarten, cafe, ice_cream, fast_food]
+            dogs: [yes, permitted, designated, inside, outside, leashed]
+        - tags:
+            amenity: [pub, bar, restaurant, biergarten, cafe]
+            pets: ["yes"]
+        - tags:
+            amenity: [pub, bar, restaurant, biergarten, cafe]
+            "dog:inside": ["yes"]
+        - tags:
+            amenity: [pub, bar, restaurant, biergarten, cafe]
+            "dog:outside": ["yes"]
 
   # ------------------------------------------------------------------- outside
   # Dog parks and off-lead areas answer the same question — "where can the dog
@@ -96,15 +111,22 @@ selections:
     colour: "#1D7D1D"
     default: false
     minzoom: 10
-    blurb: Dog-friendly parks, beaches, Country Parks and Local Nature Reserves from OpenStreetMap and Natural England.
+    blurb: Dog-friendly parks, beaches, Country Parks, forests and nature reserves from OpenStreetMap and UK open datasets.
     osm:
       any:
         - tags:
-            leisure: [park, nature_reserve, garden]
+            leisure: [park, nature_reserve, garden, common, recreation_ground]
             dog: [yes, permitted, designated, leashed, off_leash]
         - tags:
-            natural: [beach]
+            natural: [beach, wood]
             dog: [yes, permitted, designated, leashed, off_leash]
+        - tags:
+            landuse: [forest]
+            dog: [yes, permitted, designated, leashed, off_leash]
+        - tags:
+            designation: [country_park, local_nature_reserve, national_nature_reserve]
+          exclude:
+            dog: [no]
 
   # -------------------------------------------------------------- care supplies
   - id: groomers
@@ -163,11 +185,18 @@ selections:
     colour: "#C22D86"
     default: false
     minzoom: 10
-    blurb: Dog-friendly hotels, B&Bs, campsites and holiday stays in OpenStreetMap.
+    blurb: Dog-friendly hotels, B&Bs, holiday lets, campsites and huts in OpenStreetMap.
     osm:
-      tags:
-        tourism: [hotel, guest_house, camp_site, caravan_site, chalet, hostel, motel]
-        dog: [yes, permitted, designated]
+      any:
+        - tags:
+            tourism: [hotel, guest_house, camp_site, caravan_site, chalet, hostel, motel, apartment, wilderness_hut]
+            dog: [yes, permitted, designated]
+        - tags:
+            tourism: [hotel, guest_house, camp_site, caravan_site, chalet, hostel, motel, apartment]
+            dogs: [yes, permitted, designated]
+        - tags:
+            tourism: [hotel, guest_house, camp_site, caravan_site, chalet, hostel, motel, apartment]
+            pets: ["yes"]
 
   - id: dog-hotels
     label: Dog boarding, kennels, daycare and shelters

@@ -61,6 +61,19 @@ describe("validateReport", () => {
     expect(validateReport("hello").ok).toBe(false);
     expect(validateReport(null).ok).toBe(false);
   });
+
+  it("accepts and filters known quick facts into validated report and note", () => {
+    const v = validateReport({
+      ...base,
+      facts: ["inside", "water_bowl", "bogus_fact"],
+    });
+    expect(v.ok).toBe(true);
+    if (v.ok) {
+      expect(v.value.facts).toEqual(["inside", "water_bowl"]);
+      const composed = composeNote(v.value);
+      expect(composed).toContain("Facts: Dogs welcome inside, Water bowl");
+    }
+  });
 });
 
 describe("composeNote", () => {

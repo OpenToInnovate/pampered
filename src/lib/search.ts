@@ -56,6 +56,8 @@ export interface PlaceRecord {
   dogWater?: string;
   dogTreats?: string;
   dogMenu?: string;
+  dogConditional?: string;
+  areaHint?: string;
   fenced?: string;
   lit?: string;
   surface?: string;
@@ -149,6 +151,10 @@ export function searchPlaces(
   const radius = params.radius && params.radius > 0 ? params.radius : null;
   const limit = Math.min(500, Math.max(1, params.limit ?? DEFAULT_LIMIT));
 
+  const order = params.order ?? "name";
+  const sortCentre: readonly [number, number] | null =
+    centre ?? (order === "near" ? [(minLon + maxLon) / 2, (minLat + maxLat) / 2] : null);
+
   const counts: Record<string, number> = {};
   const sourceCounts: Record<string, number> = {};
   const scored: { rec: PlaceRecord; distance: number | null }[] = [];
@@ -169,9 +175,9 @@ export function searchPlaces(
     if (params.policy && !matchesPolicyFilter(rec.dogPolicy, params.policy)) continue;
 
     let distance: number | null = null;
-    if (centre) {
-      distance = distMetres(centre[1], centre[0], rec.lat, rec.lon);
-      if (radius != null && distance > radius) continue;
+    if (sortCentre) {
+      distance = distMetres(sortCentre[1], sortCentre[0], rec.lat, rec.lon);
+      if (centre && radius != null && distance > radius) continue;
     }
 
     if (params.vetProvider && rec.selections.includes("vet") && rec.vetProvider !== params.vetProvider) {
@@ -196,10 +202,9 @@ export function searchPlaces(
     scored.push({ rec, distance });
   }
 
-  const order = params.order ?? "name";
   scored.sort((a, b) => {
     let cmp: number;
-    if (order === "near" && centre) {
+    if (order === "near" && sortCentre) {
       const da = a.distance ?? Infinity;
       const db = b.distance ?? Infinity;
       cmp = da - db;
@@ -232,7 +237,7 @@ function tokenise(q: string | undefined): string[] {
 }
 
 function matchesTerms(rec: PlaceRecord, terms: readonly string[]): boolean {
-  const hay = `${rec.name ?? ""} ${rec.city ?? ""} ${rec.street ?? ""} ${rec.postcode ?? ""} ${rec.cuisine ?? ""} ${rec.brand ?? ""} ${rec.operator ?? ""} ${rec.designation ?? ""}`
+  const hay = `${rec.name ?? ""} ${rec.city ?? ""} ${rec.areaHint ?? ""} ${rec.street ?? ""} ${rec.postcode ?? ""} ${rec.cuisine ?? ""} ${rec.brand ?? ""} ${rec.operator ?? ""} ${rec.designation ?? ""}`
     .toLowerCase();
   return terms.every((t) => hay.includes(t));
 }

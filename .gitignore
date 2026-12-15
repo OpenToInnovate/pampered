@@ -9,6 +9,8 @@ dist/
 data/osm/
 data/fhrs/
 data/natural-england/
+data/uk-parks/
+data/wikidata/
 data/overture/
 data/index.json
 

@@ -35,6 +35,14 @@ export default function SiteFooter() {
         &{" "}
         <a href="https://naturalengland-defra.opendata.arcgis.com/" rel="noopener noreferrer" target="_blank">
           Natural England
+        </a>
+        ,{" "}
+        <a href="https://opendata.nature.scot/" rel="noopener noreferrer" target="_blank">
+          NatureScot
+        </a>{" "}
+        &{" "}
+        <a href="https://datamap.gov.wales/" rel="noopener noreferrer" target="_blank">
+          NRW
         </a>{" "}
         (OGL v3.0) · Tiles{" "}
         <a href="https://openfreemap.org" rel="noopener noreferrer" target="_blank">

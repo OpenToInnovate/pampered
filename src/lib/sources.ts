@@ -36,7 +36,31 @@ export const SOURCE_CATALOG: readonly SourceMeta[] = [
     short: "Natural England",
     licence: "OGL v3.0",
     url: "https://naturalengland-defra.opendata.arcgis.com/",
-    description: "Country Parks and Local Nature Reserves across England.",
+    description: "Country Parks, National & Local Nature Reserves across England.",
+  },
+  {
+    id: "forestry-england",
+    label: "Forestry England",
+    short: "Forestry England",
+    licence: "OGL v3.0",
+    url: "https://data-forestry.opendata.arcgis.com/",
+    description: "Publicly accessible woods, forest trails and recreation sites.",
+  },
+  {
+    id: "naturescot",
+    label: "NatureScot",
+    short: "NatureScot",
+    licence: "OGL v3.0",
+    url: "https://opendata.nature.scot/",
+    description: "National & Local Nature Reserves and green spaces across Scotland.",
+  },
+  {
+    id: "nrw",
+    label: "Natural Resources Wales",
+    short: "NRW Wales",
+    licence: "OGL v3.0",
+    url: "https://datamap.gov.wales/",
+    description: "Country Parks, National & Local Nature Reserves across Wales.",
   },
   {
     id: "overture",
@@ -131,7 +155,11 @@ export function sourceLinksFor(place: PlaceRecord): SourceLink[] {
     });
   }
 
-  if (place.source === "natural-england" || place.neEntity || place.extraSources?.includes("natural-england")) {
+  if (
+    place.source === "natural-england" ||
+    place.neEntity ||
+    place.extraSources?.includes("natural-england")
+  ) {
     const href = place.neEntity
       ? `https://www.planning.data.gov.uk/entity/${encodeURIComponent(place.neEntity)}`
       : place.sourceUrl ?? "https://naturalengland-defra.opendata.arcgis.com/datasets/country-parks-england";
@@ -143,6 +171,20 @@ export function sourceLinksFor(place: PlaceRecord): SourceLink[] {
       licence: "OGL v3.0",
       kind: place.source === "natural-england" ? "primary" : "enrichment",
     });
+  }
+
+  for (const ukSrc of ["forestry-england", "naturescot", "nrw"] as const) {
+    if (place.source === ukSrc || place.extraSources?.includes(ukSrc)) {
+      const meta = BY_ID.get(ukSrc)!;
+      links.push({
+        id: ukSrc,
+        label: meta.label,
+        sublabel: place.designation ?? "OGL v3.0",
+        href: place.sourceUrl ?? meta.url,
+        licence: meta.licence,
+        kind: place.source === ukSrc ? "primary" : "enrichment",
+      });
+    }
   }
 
   if (place.overtureId || place.source === "overture") {

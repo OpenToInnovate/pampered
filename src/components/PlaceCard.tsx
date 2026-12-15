@@ -1,13 +1,14 @@
 /**
  * One row in the result list, with category-tinted icon, distance + walk time,
- * source/hygiene badges, and a quick Directions button.
+ * high-signal dog policy & open-now pills, and quick Directions / Details actions.
  */
 import { A } from "@solidjs/router";
+import { Show } from "solid-js";
 import FurryPaw from "~/components/FurryPaw";
 import Stars from "~/components/Stars";
 import { SelectionIcon } from "~/map/icons";
 import { colourOf, dogPolicyLabel, dogPolicyTone, selection } from "~/content/selections";
-import { formatDistance, formatWalkTime, openState } from "~/lib/format";
+import { displayPlaceName, formatDistance, formatWalkTime, openState } from "~/lib/format";
 import type { PlaceRecord as SlimPlace } from "~/lib/search";
 import { sourceShort } from "~/lib/sources";
 
@@ -25,7 +26,7 @@ export function SourceBadge(props: { source: string; verified: boolean | number 
   if (props.source === "manual") {
     return <span class="pill pill-unknown">Not checked yet</span>;
   }
-  if (props.source === "overture" || props.source === "natural-england") {
+  if (props.source === "overture" || props.source === "natural-england" || props.source === "naturescot" || props.source === "nrw") {
     return <span class="pill pill-unknown">{sourceShort(props.source)}</span>;
   }
   return null;
@@ -40,15 +41,23 @@ export default function PlaceCard(props: {
 }) {
   const p = () => props.place;
   const primaryId = () => p().primary ?? p().selections[0] ?? "dog-parks";
-  const displayName = () => {
-    const named = p().name;
-    if (named) return named;
-    return selection(primaryId())?.short ?? selection(primaryId())?.label ?? "Place";
-  };
+  const primarySel = () => selection(primaryId());
+  const displayName = () => displayPlaceName(p(), primarySel()?.short ?? primarySel()?.label ?? "Place");
   const open = () => openState(p().openingHours);
   const policy = () => p().dogPolicy ?? "unknown";
-  const icon = (): string => selection(primaryId())?.icon ?? "paw";
+  const icon = (): string => primarySel()?.icon ?? "paw";
   const colour = () => colourOf(primaryId());
+
+  const subtitleParts = () => {
+    const addr = [p().street, p().city].filter(Boolean).join(", ") + (p().postcode ? ` ${p().postcode}` : "");
+    const parts: string[] = [];
+    if (p().fhrsRating) parts.push(`Hygiene ${p().fhrsRating}/5`);
+    if (p().source === "curated" && p().verified) parts.push("Checked by us");
+    else if (p().source === "manual") parts.push("Not checked yet");
+    if (addr) parts.push(addr);
+    else if (p().areaHint && p().name) parts.push(p().areaHint!);
+    return parts.join(" · ");
+  };
 
   return (
     <li>
@@ -82,15 +91,10 @@ export default function PlaceCard(props: {
               {dogPolicyLabel(policy())}
             </span>
             {open() && <span class={`pill ${toneClass(open()!.tone)}`}>{open()!.label}</span>}
-            {p().fhrsRating && <span class="pill pill-good">FHRS {p().fhrsRating}/5</span>}
             {p().selections.includes("vet") && p().rating != null && <Stars value={p().rating!} basis={p().ratingBasis} />}
-            <SourceBadge source={p().source} verified={p().verified} />
           </span>
-          {(p().street || p().city || p().postcode) && (
-            <span class="place-card-address muted tiny">
-              {[p().street, p().city].filter(Boolean).join(", ")}
-              {p().postcode ? ` ${p().postcode}` : ""}
-            </span>
+          {subtitleParts() && (
+            <span class="place-card-address muted tiny">{subtitleParts()}</span>
           )}
         </button>
         {props.onDirections && (
@@ -107,7 +111,9 @@ export default function PlaceCard(props: {
           </button>
         )}
         <A href={props.href} class="place-card-go" aria-label={`Details for ${displayName()}`}>
-          <span aria-hidden="true">›</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
         </A>
       </div>
     </li>
@@ -115,7 +121,12 @@ export default function PlaceCard(props: {
 }
 
 /** The empty list. Says what is empty and what would fill it, not just "nothing found". */
-export function EmptyList(props: { q: string; selectionCount: number; openNow: boolean }) {
+export function EmptyList(props: {
+  q: string;
+  selectionCount: number;
+  openNow: boolean;
+  onSuggestPlace?: () => void;
+}) {
   return (
     <div class="empty-list">
       <FurryPaw size={30} class="empty-paw" />
@@ -129,6 +140,12 @@ export function EmptyList(props: { q: string; selectionCount: number; openNow: b
             ? "Nothing provably open right now is in view. Switch Open now off, or zoom out."
             : "Try zooming out, clearing the search or source filter, or switching on another category."}
       </p>
+      <Show when={props.onSuggestPlace}>
+        <button type="button" class="btn" style={{ "margin-top": "10px" }} onClick={props.onSuggestPlace}>
+          <FurryPaw size={15} />
+          Suggest a missing place
+        </button>
+      </Show>
     </div>
   );
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Pull dog-relevant places in Great Britain from Overture Maps (CC-BY 4.0) via
- * STAC + HTTP Range GeoParquet reads using `hyparquet`.
+ * STAC + HTTP Range GeoParquet reads using `hyparquet`, and cross-enrich
+ * existing OSM food-drink & dog-stays venues (phone, website, address, closure status).
  *
  * Writes:
  *   data/overture/places.json
@@ -10,11 +11,12 @@
  *   --max-groups=N   stop after N GB row groups (for quick testing)
  *   --dry-run        inspect STAC + row-group counts without writing
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { asyncBufferFromUrl, parquetMetadataAsync, parquetReadObjects } from "hyparquet";
 import { compressors } from "hyparquet-compressors";
-import { ROOT, isoNow, loadSelections } from "./lib/content.mjs";
+import { OSM_CACHE_DIR, ROOT, isoNow, loadSelections } from "./lib/content.mjs";
+import { findDuplicateMatch } from "./lib/dedupe.mjs";
 
 const OVERTURE_DIR = join(ROOT, "data", "overture");
 const OUT_FILE = join(OVERTURE_DIR, "places.json");
@@ -33,13 +35,20 @@ const CATEGORY_MAP = new Map([
   ["pet_store", "pet-shops"],
   ["pet_supply_store", "pet-shops"],
   ["veterinarian", "vet"],
+  ["veterinary_surgeon", "vet"],
   ["animal_hospital", "vet"],
   ["veterinary_clinic", "vet"],
   ["pet_boarding", "dog-hotels"],
   ["pet_sitting", "dog-hotels"],
   ["dog_day_care", "dog-hotels"],
   ["animal_shelter", "dog-hotels"],
-  ["dog_park", "walks-parks"],
+  ["pet_adoption", "dog-hotels"],
+  ["dog_trainer", "dog-hotels"],
+  ["dog_walker", "dog-hotels"],
+  ["dog_park", "dog-parks"],
+  ["dog_beach", "walks-parks"],
+  ["pet_cafe", "food-drink"],
+  ["dog_cafe", "food-drink"],
 ]);
 
 function overlapsBbox(a, b) {
@@ -62,7 +71,7 @@ function rowGroupBbox(rg) {
   ) {
     return null;
   }
-  return [Number(xmin.min_value), Number(ymin.min_value), Number(xmax.max_value), Number(ymax.max_value)];
+  return [Number(xmin.min_value), Number(ymin.min_value), Number(xmax.max_value), Number(ymax.ymax_value)];
 }
 
 function cleanStr(v) {
@@ -78,12 +87,72 @@ function cleanUrl(v) {
   return `https://${s}`;
 }
 
+function makeGrid(cellDeg = 0.005) {
+  const cells = new Map();
+  const keyOf = (lat, lon) => `${Math.floor(lat / cellDeg)},${Math.floor(lon / cellDeg)}`;
+  return {
+    add(row) {
+      const k = keyOf(row.lat, row.lon);
+      let list = cells.get(k);
+      if (!list) {
+        list = [];
+        cells.set(k, list);
+      }
+      list.push(row);
+    },
+    nearby(lat, lon) {
+      const glat = Math.floor(lat / cellDeg);
+      const glon = Math.floor(lon / cellDeg);
+      const out = [];
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const list = cells.get(`${glat + dy},${glon + dx}`);
+          if (list) out.push(...list);
+        }
+      }
+      return out;
+    },
+  };
+}
+
+async function loadOsmEnrichmentGrid() {
+  const grid = makeGrid(0.005);
+  let loaded = 0;
+  for (const selId of ["food-drink", "dog-stays"]) {
+    try {
+      const data = JSON.parse(await readFile(join(OSM_CACHE_DIR, `${selId}.json`), "utf8"));
+      for (const el of data.elements ?? []) {
+        const tags = el.tags ?? {};
+        const name = cleanStr(tags.name ?? tags.brand ?? tags.operator);
+        const lat = typeof el.lat === "number" ? el.lat : el.center?.lat;
+        const lon = typeof el.lon === "number" ? el.lon : el.center?.lon;
+        if (!name || typeof lat !== "number" || typeof lon !== "number") continue;
+        grid.add({
+          id: `osm:${el.type}/${el.id}`,
+          name,
+          lat,
+          lon,
+          postcode: tags["addr:postcode"] ?? null,
+          phone: tags["contact:phone"] ?? tags.phone ?? null,
+        });
+        loaded++;
+      }
+    } catch {
+      /* optional cache */
+    }
+  }
+  return { grid, loaded };
+}
+
 async function main() {
   const { area } = await loadSelections();
   const [south, west, north, east] = area.bbox;
   const gbBbox = [west, south, east, north];
 
-  log("\nResolving Overture Maps STAC catalog…");
+  const { grid: osmGrid, loaded: osmCount } = await loadOsmEnrichmentGrid();
+  log(`\nLoaded ${osmCount} OSM food-drink/stays venues for Overture cross-enrichment.`);
+
+  log("Resolving Overture Maps STAC catalog…");
   const catalog = await fetch(STAC_CATALOG, { signal: AbortSignal.timeout(20_000) }).then((r) => {
     if (!r.ok) throw new Error(`STAC catalog ${r.status}`);
     return r.json();
@@ -124,6 +193,7 @@ async function main() {
   log(`  Release ${release}: ${gbItems.length}/${items.length} STAC partition(s) overlap ${area.name}`);
 
   const results = [];
+  const enrichments = {};
   const seenIds = new Set();
   let groupsScanned = 0;
 
@@ -154,16 +224,6 @@ async function main() {
             columns: wantedCols,
           });
           for (const r of rows) {
-            const cat = useTaxonomy ? r.taxonomy?.primary : r.categories?.primary;
-            const selection = CATEGORY_MAP.get(cat);
-            if (!selection) continue;
-
-            const status = cleanStr(r.operating_status);
-            if (status && status !== "open" && status !== "operating") continue;
-
-            const conf = Number(r.confidence ?? 0);
-            if (!Number.isFinite(conf) || conf < 0.90) continue;
-
             const bx = r.bbox;
             if (!bx) continue;
             const lon = (Number(bx.xmin) + Number(bx.xmax)) / 2;
@@ -176,12 +236,54 @@ async function main() {
             if (country && country !== "GB") continue;
 
             const name = cleanStr(r.names?.primary);
-            if (!name || seenIds.has(r.id)) continue;
-            seenIds.add(r.id);
+            if (!name) continue;
+
+            const status = cleanStr(r.operating_status);
+            const conf = Number(r.confidence ?? 0);
+            if (!Number.isFinite(conf)) continue;
 
             const website = Array.isArray(r.websites) ? cleanUrl(r.websites[0]) : null;
             const phone = Array.isArray(r.phones) ? cleanStr(r.phones[0]) : null;
             const brand = cleanStr(r.brand?.names?.primary);
+            const street = cleanStr(addr?.freeform);
+            const city = cleanStr(addr?.locality);
+            const postcode = cleanStr(addr?.postcode);
+
+            // Cross-enrich existing OSM food-drink / dog-stays rows (and capture closure status)
+            if (osmCount > 0 && conf >= 0.80) {
+              const nearby = osmGrid.nearby(lat, lon);
+              if (nearby.length) {
+                const match = findDuplicateMatch(
+                  { name, lat, lon, postcode, phone },
+                  nearby,
+                  { radiusM: 100 },
+                );
+                if (match) {
+                  enrichments[match.id] = {
+                    overtureId: r.id,
+                    phone,
+                    website,
+                    street,
+                    city,
+                    postcode,
+                    brand,
+                    operatingStatus: status ?? "open",
+                  };
+                }
+              }
+            }
+
+            const cat = useTaxonomy ? r.taxonomy?.primary : r.categories?.primary;
+            const selection = CATEGORY_MAP.get(cat);
+            if (!selection) continue;
+
+            if (status && status !== "open" && status !== "operating") continue;
+            const minConf = phone || website ? 0.85 : 0.90;
+            if (conf < minConf) continue;
+
+            if (seenIds.has(r.id)) continue;
+            seenIds.add(r.id);
+
             const sources = Array.isArray(r.sources)
               ? [...new Set(r.sources.map((s) => cleanStr(s?.dataset)).filter(Boolean))]
               : [];
@@ -196,15 +298,17 @@ async function main() {
               confidence: Math.round(conf * 1000) / 1000,
               phone,
               website,
-              street: cleanStr(addr?.freeform),
-              city: cleanStr(addr?.locality),
-              postcode: cleanStr(addr?.postcode),
+              street,
+              city,
+              postcode,
               brand,
               sources,
             });
           }
           if (groupsScanned % 25 === 0) {
-            log(`    scanned ${groupsScanned} GB row groups -> ${results.length} matching places`);
+            log(
+              `    scanned ${groupsScanned} GB row groups -> ${results.length} places, ${Object.keys(enrichments).length} OSM enrichments`,
+            );
           }
         }
         if (MAX_GROUPS > 0 && groupsScanned >= MAX_GROUPS) break;
@@ -228,10 +332,14 @@ async function main() {
       fetchedAt: isoNow(),
       licence: "CC-BY 4.0",
       count: results.length,
+      enrichmentCount: Object.keys(enrichments).length,
       items: results,
+      enrichments,
     }),
   );
-  log(`\nDone. ${results.length.toLocaleString("en-GB")} Overture places written to data/overture/places.json\n`);
+  log(
+    `\nDone. ${results.length.toLocaleString("en-GB")} Overture places & ${Object.keys(enrichments).length} OSM enrichments written to data/overture/places.json\n`,
+  );
 }
 
 main().catch((err) => {

@@ -151,7 +151,7 @@ function parsePlaces(body: unknown): PlaceRecord[] {
 
 /* ------------------------------------------------------------------ caching */
 
-const CACHE_NAME = "pampered-data-v1";
+const CACHE_NAME = "pampered-data-v2";
 
 async function readFromCache(url: string): Promise<PlaceRecord[] | null> {
   if (typeof caches === "undefined" || IS_SSR) return null;
@@ -169,6 +169,14 @@ async function readFromCache(url: string): Promise<PlaceRecord[] | null> {
 async function writeToCache(url: string, places: PlaceRecord[]): Promise<void> {
   if (typeof caches === "undefined" || IS_SSR) return;
   try {
+    if ("keys" in caches) {
+      const keys = await caches.keys();
+      for (const k of keys) {
+        if (k.startsWith("pampered-data-") && k !== CACHE_NAME) {
+          void caches.delete(k);
+        }
+      }
+    }
     const cache = await caches.open(CACHE_NAME);
     await cache.put(url, new Response(JSON.stringify({ places }), {
       headers: { "content-type": "application/json" },

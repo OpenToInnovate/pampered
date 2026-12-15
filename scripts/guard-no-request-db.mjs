@@ -100,7 +100,9 @@ async function checkPublishedData() {
   // the payload budget is the thing that can still regress silently: a wider
   // record or a selection added to the defaults changes what a first-time
   // visitor downloads before anything appears.
-  const DEFAULT_GZIP_BUDGET_KB = 120;
+  // Budget covers default selections (`food-drink` + `dog-parks`, ~1,163 parks and
+  // ~840 enriched pubs/cafes); detail-only fields live in /data/p/<shard>.json.
+  const DEFAULT_GZIP_BUDGET_KB = 180;
   const { selections } = await loadSelections();
   const defaults = selections.filter((s) => s.default === true).map((s) => s.id);
   // Measure gzip, not raw: the budget is about bytes over the wire, and a raw

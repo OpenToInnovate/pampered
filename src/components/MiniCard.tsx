@@ -1,14 +1,14 @@
 /**
  * The card docked over the map when a pin or a list row is tapped.
  * Includes instant Directions CTA, key dog-friendly pills, distance/walk time,
- * Call/Details/Report actions, and clickable source links.
+ * Call/Details/Add-a-detail actions, and clickable source links.
  */
 import { A } from "@solidjs/router";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import FurryPaw from "~/components/FurryPaw";
 import Stars from "~/components/Stars";
 import { colourOf, dogPolicyLabel, dogPolicyTone, selection } from "~/content/selections";
-import { formatAddress, formatDistance, formatWalkTime, openState } from "~/lib/format";
+import { displayPlaceName, formatAddress, formatDistance, formatWalkTime, openState } from "~/lib/format";
 import type { PlaceRecord as SlimPlace } from "~/lib/search";
 import { sourceLinksFor } from "~/lib/sources";
 import { SelectionIcon } from "~/map/icons";
@@ -32,15 +32,12 @@ export default function MiniCard(props: {
   const p = () => props.place;
   const primaryId = () => p().primary ?? p().selections[0] ?? "dog-parks";
   const primarySel = () => selection(primaryId());
-  const name = () => {
-    const named = p().name;
-    if (named) return named;
-    return primarySel()?.short ?? primarySel()?.label ?? "Place";
-  };
+  const name = () => displayPlaceName(p(), primarySel()?.short ?? primarySel()?.label ?? "Place");
   const open = () => openState(p().openingHours);
   const sources = () => sourceLinksFor(p()).slice(0, 3);
   const quickAmenity = () => {
     if (p().dogWater === "yes") return "Water bowl";
+    if (p().dogTreats === "yes") return "Dog treats";
     if (p().fenced === "yes") return "Fenced";
     if (p().outdoorSeating === "yes") return "Outside seating";
     if (p().wheelchair === "yes") return "Step-free";
@@ -92,7 +89,9 @@ export default function MiniCard(props: {
           aria-label="Close place card"
           onClick={props.onClose}
         >
-          ×
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
         </button>
       </div>
       <div class="row mini-card-pills">
@@ -120,9 +119,7 @@ export default function MiniCard(props: {
             {open()!.label}
           </span>
         )}
-        {p().fhrsRating && (
-          <span class="pill pill-good">FHRS {p().fhrsRating}/5</span>
-        )}
+        {p().fhrsRating && <span class="pill pill-good">FHRS {p().fhrsRating}/5</span>}
         {quickAmenity() && <span class="pill pill-unknown">{quickAmenity()}</span>}
         {p().selections.includes("vet") && p().rating != null && (
           <Stars value={p().rating!} basis={p().ratingBasis} />

@@ -18,10 +18,11 @@ import {
   Show,
 } from "solid-js";
 import DirectionsPanel from "~/components/DirectionsPanel";
+import FilterSheet from "~/components/FilterSheet";
 import MiniCard from "~/components/MiniCard";
 import NavigationHud from "~/components/NavigationHud";
 import PlaceCard, { EmptyList } from "~/components/PlaceCard";
-import ReportSheet from "~/components/ReportSheet";
+import ReportSheet, { type ReportPlace } from "~/components/ReportSheet";
 import SearchBar from "~/components/SearchBar";
 import SearchOverlay from "~/components/SearchOverlay";
 import SelectionChips from "~/components/SelectionChips";
@@ -42,7 +43,6 @@ import {
   type TravelMode,
 } from "~/lib/routing";
 import { searchPlaces, type PlaceRecord, type PolicyFilter } from "~/lib/search";
-import { SOURCE_CATALOG } from "~/lib/sources";
 import {
   bboxForCamera,
   cameraForCommit,
@@ -218,14 +218,26 @@ export default function Home() {
     return view().from ?? userLoc()?.coords ?? null;
   });
 
-  const [reportPlace, setReportPlace] = createSignal<PlaceRecord | null>(null);
+  const [reportPlace, setReportPlace] = createSignal<ReportPlace | null>(null);
   const [drawerOpen, setDrawerOpen] = createSignal(false);
   const [searchOpen, setSearchOpen] = createSignal(false);
+  const [filterOpen, setFilterOpen] = createSignal(false);
+
+  const openSuggestPlace = () => {
+    const centre = currentView().at ?? FALLBACK_CENTRE;
+    setDrawerOpen(false);
+    setReportPlace({ lat: centre[1], lon: centre[0], initialKind: "new" });
+  };
 
   createEffect(() => {
-    const handler = () => setSearchOpen(true);
-    window.addEventListener("pampered:search", handler);
-    onCleanup(() => window.removeEventListener("pampered:search", handler));
+    const onSearchEvt = () => setSearchOpen(true);
+    const onFilterEvt = () => setFilterOpen(true);
+    window.addEventListener("pampered:search", onSearchEvt);
+    window.addEventListener("pampered:filters", onFilterEvt);
+    onCleanup(() => {
+      window.removeEventListener("pampered:search", onSearchEvt);
+      window.removeEventListener("pampered:filters", onFilterEvt);
+    });
   });
 
   const detailHref = createMemo(() => {
@@ -544,52 +556,43 @@ export default function Home() {
     sharedTimer = setTimeout(() => setShared(false), 2000);
   };
 
-  const filterControls = () => (
+  const activeFilterCount = createMemo(() => {
+    const v = view();
+    return (
+      (v.openNow ? 1 : 0) +
+      (v.policy ? 1 : 0) +
+      (v.near ? 1 : 0) +
+      (v.order === "near" && !v.near ? 1 : 0) +
+      v.src.length
+    );
+  });
+
+  const resetFilters = () => {
+    setLocateError(null);
+    commit(
+      { ...currentView(), openNow: false, policy: null, near: null, radius: null, src: [], order: "name", place: null },
+      false,
+    );
+  };
+
+  const desktopTools = () => (
     <>
       <button
         type="button"
         class="btn open-toggle"
-        aria-pressed={view().openNow}
-        onClick={onToggleOpen}
-        title="Only places we can prove are open right now"
+        aria-pressed={activeFilterCount() > 0}
+        onClick={() => setFilterOpen(true)}
       >
-        {view().openNow ? "● Open now" : "○ Open now"}
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="4" y1="6" x2="20" y2="6" />
+          <line x1="7" y1="12" x2="17" y2="12" />
+          <line x1="10" y1="18" x2="14" y2="18" />
+        </svg>
+        <span>Filters</span>
+        <Show when={activeFilterCount() > 0}>
+          <span class="pill pill-good">{activeFilterCount()}</span>
+        </Show>
       </button>
-      <button
-        type="button"
-        class="btn open-toggle"
-        aria-pressed={view().policy === "inside"}
-        onClick={() => onTogglePolicy("inside")}
-      >
-        Dogs inside
-      </button>
-      <button
-        type="button"
-        class="btn open-toggle"
-        aria-pressed={view().policy === "off_leash"}
-        onClick={() => onTogglePolicy("off_leash")}
-      >
-        Off-lead
-      </button>
-      <div class="order-switch" role="group" aria-label="Sort the list">
-        <button
-          type="button"
-          class="btn btn-quiet order-btn"
-          aria-pressed={view().order === "name"}
-          onClick={() => onOrder("name")}
-        >
-          A–Z
-        </button>
-        <button
-          type="button"
-          class="btn btn-quiet order-btn"
-          aria-pressed={view().order === "near"}
-          onClick={() => onOrder("near")}
-        >
-          Nearest
-        </button>
-      </div>
-      <span class="spacer" />
       <button
         type="button"
         class="btn btn-icon share-btn"
@@ -600,47 +603,13 @@ export default function Home() {
         <Show
           when={shared()}
           fallback={
-            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
           }
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
         </Show>
       </button>
     </>
-  );
-
-  const sourceFilterRow = () => (
-    <div class="source-filter-row" role="group" aria-label="Filter by data source">
-      <button
-        type="button"
-        class="chip chip-sm"
-        classList={{ "chip-active": view().src.length === 0 }}
-        aria-pressed={view().src.length === 0}
-        onClick={onClearSources}
-      >
-        All sources
-      </button>
-      <For each={SOURCE_CATALOG}>
-        {(src) => {
-          const active = () => view().src.includes(src.id);
-          const cnt = () => sourceCounts()[src.id];
-          return (
-            <button
-              type="button"
-              class="chip chip-sm"
-              classList={{ "chip-active": active() }}
-              aria-pressed={active()}
-              onClick={() => onToggleSource(src.id)}
-            >
-              <span>{src.short}</span>
-              <Show when={cnt() != null && cnt()! > 0}>
-                <span class="chip-count">{cnt()}</span>
-              </Show>
-            </button>
-          );
-        }}
-      </For>
-    </div>
   );
 
   onMount(() => {
@@ -738,9 +707,13 @@ export default function Home() {
                 disabled={locating()}
                 onClick={() => (view().near ? clearNear() : onNearMe())}
               >
-                {locating() ? "…" : view().near ? "✕ Nearby" : "◎ Nearby"}
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                </svg>
+                {locating() ? "Locating…" : view().near ? "Nearby ✓" : "Nearby"}
               </button>
-              {filterControls()}
+              {desktopTools()}
             </div>
           </div>
         </Show>
@@ -832,7 +805,7 @@ export default function Home() {
         <Show when={reportPlace()}>
           {(pl) => (
             <ReportSheet
-              place={{ id: pl().id, name: pl().name, lat: pl().lat, lon: pl().lon }}
+              place={pl()}
               onClose={() => setReportPlace(null)}
             />
           )}
@@ -845,9 +818,9 @@ export default function Home() {
         tabCount={result().total}
         open={drawerOpen()}
         onOpenChange={setDrawerOpen}
-        filters={<SelectionChips chips={chips()} onToggle={onToggle} />}
-        toolbar={filterControls()}
-        sourceFilters={sourceFilterRow()}
+        filterCount={activeFilterCount()}
+        onOpenFilters={() => setFilterOpen(true)}
+        onSuggestPlace={openSuggestPlace}
         vetPicker={
           <VetPicker
             registry={vetRegistry.registry()}
@@ -893,7 +866,14 @@ export default function Home() {
           </Show>
           <Show
             when={places().length > 0 || !hydrated() || records.loading}
-            fallback={<EmptyList q={view().q} selectionCount={view().sel.length} openNow={view().openNow} />}
+            fallback={
+              <EmptyList
+                q={view().q}
+                selectionCount={view().sel.length}
+                openNow={view().openNow}
+                onSuggestPlace={openSuggestPlace}
+              />
+            }
           >
             <ul id="results" class="result-list" aria-label={title()}>
               <For each={places()}>
@@ -911,6 +891,37 @@ export default function Home() {
           </Show>
         </Show>
       </SideDrawer>
+      <FilterSheet
+        open={filterOpen()}
+        totalCount={result().total}
+        openNow={view().openNow}
+        policy={view().policy}
+        order={view().order}
+        near={!!view().near}
+        locating={locating()}
+        activeSources={view().src}
+        sourceCounts={sourceCounts()}
+        shared={shared()}
+        vetPicker={
+          <VetPicker
+            registry={vetRegistry.registry()}
+            loading={vetRegistry.registry.loading}
+            failed={!!vetRegistry.registry.error}
+            selected={myVet()}
+            onChoose={chooseVet}
+            onOpen={vetRegistry.open}
+          />
+        }
+        onClose={() => setFilterOpen(false)}
+        onToggleOpen={onToggleOpen}
+        onTogglePolicy={onTogglePolicy}
+        onOrder={onOrder}
+        onNear={() => (view().near ? clearNear() : onNearMe())}
+        onToggleSource={onToggleSource}
+        onClearSources={onClearSources}
+        onResetAll={resetFilters}
+        onShare={onShare}
+      />
       <SearchOverlay
         open={searchOpen()}
         query={view().q}
@@ -926,6 +937,7 @@ export default function Home() {
         onSearch={(q) => onSearch(q)}
         onSelectPlace={(id) => onSelect(id)}
         onNear={() => (view().near ? clearNear() : onNearMe())}
+        onSuggestPlace={openSuggestPlace}
       />
     </main>
   );

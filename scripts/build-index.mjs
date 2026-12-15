@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
- * Merge OpenStreetMap, UK FSA FHRS, Natural England, Overture Maps, and curated
- * files into one normalised list.
+ * Merge OpenStreetMap, UK FSA FHRS, UK Open Parks (Natural England, Forestry
+ * England, NatureScot, NRW), Wikidata media, Overture Maps, and curated files
+ * into one normalised list.
  *
  *   npm run refresh:all    first, to pull external open datasets
  *   npm run build:index    this, to merge
  *   npm run sync           optional, to push into D1
  *
- * Precedence: curated / manual > osm > natural-england > overture.
+ * Precedence: curated / manual > osm > uk-parks > overture.
  * Suppressions and enrichments are logged, never silent.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -22,44 +23,19 @@ import {
   loadVets,
   slugify,
 } from "./lib/content.mjs";
+import {
+  distMetres,
+  findDuplicateMatch,
+  mergeEnrichment,
+  namesSimilar,
+} from "./lib/dedupe.mjs";
 import { vetProviderOf, vetRating } from "./lib/vet-match.mjs";
 
 const log = (...args) => console.log(...args);
 
-/** Metres. Closer than this with a similar name, and two rows are one place. */
-const DUPLICATE_RADIUS_M = 60;
-/** Parks/reserves span larger areas than pubs; 200 m catches OSM vs NE centroids cleanly. */
-const PARK_DUPLICATE_RADIUS_M = 200;
-
-function distMetres(lat1, lon1, lat2, lon2) {
-  const p1 = (lat1 * Math.PI) / 180;
-  const p2 = (lat2 * Math.PI) / 180;
-  const dphi = p2 - p1;
-  const dl = ((lon2 - lon1) * Math.PI) / 180;
-  const a = Math.sin(dphi / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
-  return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(a)));
-}
-
-/** "The Dog & Duck" and "dog and duck" are the same name. */
-function nameTokens(name) {
-  return new Set(
-    String(name ?? "")
-      .toLowerCase()
-      .replace(/&/g, " and ")
-      .replace(/[^a-z0-9 ]/g, " ")
-      .split(/\s+/)
-      .filter((t) => t && t !== "the" && t !== "a"),
-  );
-}
-
-function namesSimilar(a, b) {
-  const ta = nameTokens(a);
-  const tb = nameTokens(b);
-  if (!ta.size || !tb.size) return false;
-  let overlap = 0;
-  for (const t of ta) if (tb.has(t)) overlap++;
-  return overlap / (ta.size + tb.size - overlap) >= 0.5;
-}
+const DUPLICATE_RADIUS_M = 120;
+const CURATED_DUPLICATE_RADIUS_M = 90;
+const PARK_DUPLICATE_RADIUS_M = 250;
 
 /** Node has lat/lon; ways and relations arrive with a centre from `out center`. */
 function elementPoint(el) {
@@ -85,11 +61,36 @@ const KNOWN_DOG = new Set([
   "no",
 ]);
 
-function dogPolicyOf(tags) {
-  const raw = tags.dog;
+function normaliseDogValue(raw) {
   if (raw == null) return "unknown";
-  if (raw === "unleashed") return "off_leash";
-  return KNOWN_DOG.has(raw) ? raw : "unknown";
+  const v = String(raw).trim().toLowerCase();
+  if (v === "unleashed") return "off_leash";
+  return KNOWN_DOG.has(v) ? v : "unknown";
+}
+
+function dogPolicyOf(tags) {
+  const direct = normaliseDogValue(tags.dog);
+  if (direct !== "unknown") return direct;
+  const plural = normaliseDogValue(tags.dogs);
+  if (plural !== "unknown") return plural;
+  if (tags["dog:inside"] === "yes") return "inside";
+  if (tags["dog:outside"] === "yes") return "outside";
+  if (tags.pets === "yes") return "permitted";
+  return "unknown";
+}
+
+const CLOSED_PREFIXES = ["disused:", "abandoned:", "was:", "removed:", "demolished:"];
+const CLOSED_SUFFIX_KEYS = ["amenity", "shop", "tourism", "leisure", "craft"];
+
+function isClosedOsmElement(tags) {
+  for (const prefix of CLOSED_PREFIXES) {
+    for (const key of CLOSED_SUFFIX_KEYS) {
+      if (tags[`${prefix}${key}`] != null) return true;
+    }
+  }
+  if (tags.dog === "no" || tags.dogs === "no") return true;
+  if (typeof tags.opening_hours === "string" && /^\s*closed\s*$/i.test(tags.opening_hours)) return true;
+  return false;
 }
 
 /** Which selections an element's tags satisfy, in selections.yaml order. */
@@ -137,6 +138,9 @@ function photoUrl(tags) {
     const file = commons.slice(5).trim().replace(/ /g, "_");
     if (file) return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=800`;
   }
+  if (tags.panoramax) {
+    return `https://api.panoramax.xyz/api/pictures/${encodeURIComponent(tags.panoramax)}/thumb.jpg`;
+  }
   return null;
 }
 
@@ -153,13 +157,12 @@ function osmRow(el, selectionId, selections, osmTimestamp) {
   const tags = el.tags ?? {};
   const point = elementPoint(el);
   if (!point) return { skip: `no coordinates (${el.type}/${el.id})` };
+  if (isClosedOsmElement(tags)) return { skip: `closed or dog=no (${el.type}/${el.id})` };
 
   const name = pick(tags.name, tags.operator, tags.brand);
   const isArea = el.type !== "node";
   const fetchedSelection = selections.find((s) => s.id === selectionId);
 
-  // Unnamed footpaths tagged dog=off_leash/leashed turn the list into hundreds
-  // of identical "Dog parks" lines with no usable name. Skip unnamed highways.
   if (!name && tags.highway && !fetchedSelection?.allowUnnamed) {
     return { skip: `unnamed highway (${el.type}/${el.id})` };
   }
@@ -188,6 +191,7 @@ function osmRow(el, selectionId, selections, osmTimestamp) {
     else if (ids.includes("dog-hotels")) policy = "yes";
     else if (ids.includes("groomers")) policy = "yes";
     else if (ids.includes("pet-shops")) policy = "permitted";
+    else if (ids.includes("walks-parks") && tags.designation) policy = "permitted";
   }
 
   if (policy === "unknown") return { skip: `no dog tag (${el.type}/${el.id})` };
@@ -204,6 +208,7 @@ function osmRow(el, selectionId, selections, osmTimestamp) {
       lon: point[1],
       street,
       city,
+      area_hint: null,
       region: null,
       postcode: tags["addr:postcode"] ?? null,
       phone: pick(tags["contact:phone"], tags.phone),
@@ -222,6 +227,7 @@ function osmRow(el, selectionId, selections, osmTimestamp) {
       brand: tags.brand ?? null,
       opening_hours: tags.opening_hours ?? null,
       dog_policy: policy,
+      dog_conditional: pick(tags["dog:conditional"], tags["dogs:conditional"]),
       outdoor_seating: tags.outdoor_seating ?? null,
       indoor_seating: tags.indoor_seating ?? null,
       wheelchair: tags.wheelchair ?? null,
@@ -229,10 +235,17 @@ function osmRow(el, selectionId, selections, osmTimestamp) {
       takeaway: tags.takeaway ?? null,
       diet_vegan: tags["diet:vegan"] ?? null,
       diet_vegetarian: tags["diet:vegetarian"] ?? null,
-      dog_water: pick(tags["dog:water"], tags["drinking_water:dog"]),
-      dog_treats: tags["dog:treats"] ?? null,
-      dog_menu: tags["dog:menu"] ?? null,
-      fenced: pick(tags.fenced, tags.barrier === "fence" ? "yes" : null),
+      dog_water: pick(
+        tags["dog:water"],
+        tags["drinking_water:dog"],
+        tags["dog:water_bowl"],
+        tags.water_bowl,
+        tags.dog_bowl,
+        ids.includes("water-bowls") ? "yes" : null,
+      ),
+      dog_treats: pick(tags["dog:treats"], tags.dog_treats),
+      dog_menu: pick(tags["dog:menu"], tags.dog_menu),
+      fenced: pick(tags.fenced, tags.barrier === "fence" ? "yes" : null, tags.enclosure === "yes" ? "yes" : null),
       lit: tags.lit ?? null,
       surface: tags.surface ?? null,
       fee: tags.fee ?? null,
@@ -244,7 +257,7 @@ function osmRow(el, selectionId, selections, osmTimestamp) {
       ne_entity: null,
       source_url: null,
       area_ha: null,
-      designation: null,
+      designation: tags.designation ?? null,
       extra_sources: [],
       cuisine: tags.cuisine ?? null,
       booking_url: null,
@@ -295,6 +308,7 @@ function curatedRow(place, knownSelectionIds, knownRegionIds) {
       lon: place.lon,
       street: place.street ?? null,
       city: place.city ?? null,
+      area_hint: null,
       region: place.region ?? null,
       postcode: place.postcode ?? null,
       phone: place.phone ?? null,
@@ -313,8 +327,25 @@ function curatedRow(place, knownSelectionIds, knownRegionIds) {
       brand: place.brand ?? null,
       opening_hours: place.opening_hours ?? null,
       dog_policy: place.dog_policy ?? "unknown",
+      dog_conditional: place.dog_conditional ?? null,
       outdoor_seating: place.outdoor_seating ?? null,
+      indoor_seating: place.indoor_seating ?? null,
       wheelchair: place.wheelchair ?? null,
+      internet_access: place.internet_access ?? null,
+      takeaway: place.takeaway ?? null,
+      diet_vegan: place.diet_vegan ?? null,
+      diet_vegetarian: place.diet_vegetarian ?? null,
+      dog_water: place.dog_water ?? null,
+      dog_treats: place.dog_treats ?? null,
+      dog_menu: place.dog_menu ?? null,
+      fenced: place.fenced ?? null,
+      lit: place.lit ?? null,
+      surface: place.surface ?? null,
+      fee: place.fee ?? null,
+      emergency: place.emergency ?? null,
+      designation: place.designation ?? null,
+      area_ha: place.area_ha ?? null,
+      source_url: place.source_url ?? null,
       cuisine: place.cuisine ?? null,
       booking_url: place.booking?.url ?? null,
       booking_label: place.booking?.label ?? null,
@@ -337,8 +368,8 @@ async function readJsonSafe(path) {
   }
 }
 
-/** Simple spatial grid index for fast 60m–200m duplicate checks over thousands of rows. */
-function makeGrid(cellDeg = 0.01) {
+/** Simple spatial grid index for fast duplicate & locality lookups. */
+function makeGrid(cellDeg = 0.015) {
   const cells = new Map();
   const keyOf = (lat, lon) => `${Math.floor(lat / cellDeg)},${Math.floor(lon / cellDeg)}`;
   return {
@@ -378,10 +409,14 @@ async function main() {
     osmRows: 0,
     osmSkipped: {},
     fhrsEnriched: 0,
-    neAdded: 0,
-    neEnriched: 0,
+    fhrsFuzzyEnriched: 0,
+    wikidataEnriched: 0,
+    ukParksAdded: 0,
+    ukParksEnriched: 0,
     overtureAdded: 0,
     overtureEnriched: 0,
+    overtureClosedSkipped: 0,
+    areaHintsAdded: 0,
     curated: 0,
     manual: 0,
     curatedErrors: [],
@@ -416,56 +451,95 @@ async function main() {
     }
   }
 
-  // ---- FHRS enrichment ----
+  // ---- FHRS enrichment (direct fhrs:id + Pass 2 geo/name match) ----
   const fhrs = await readJsonSafe(join(ROOT, "data", "fhrs", "establishments.json"));
-  if (fhrs?.items) {
+  if (fhrs) {
+    const items = fhrs.items ?? {};
+    const byOsmId = fhrs.byOsmId ?? {};
     for (const row of byIdentity.values()) {
-      if (!row.fhrs_id) continue;
-      const hit = fhrs.items[row.fhrs_id];
+      let hit = row.fhrs_id ? items[row.fhrs_id] : null;
+      let fuzzy = false;
+      if (!hit && byOsmId[row.id]) {
+        hit = byOsmId[row.id];
+        fuzzy = true;
+      }
       if (!hit) continue;
+      if (!row.fhrs_id && hit.id) row.fhrs_id = String(hit.id);
       row.fhrs_rating = hit.ratingValue ?? null;
       row.fhrs_date = hit.ratingDate ?? null;
       if (!row.postcode && hit.postCode) row.postcode = hit.postCode;
       if (!row.street && hit.addressLine1) row.street = hit.addressLine1;
+      if (!row.city && (hit.addressLine3 || hit.addressLine2)) {
+        row.city = hit.addressLine3 || hit.addressLine2;
+      }
       if (!row.extra_sources.includes("fhrs")) row.extra_sources.push("fhrs");
-      stats.fhrsEnriched++;
+      if (fuzzy) stats.fhrsFuzzyEnriched++;
+      else stats.fhrsEnriched++;
     }
   }
 
-  // Build spatial grid of OSM rows for fast Natural England + Overture deduping
-  const grid = makeGrid(0.01);
+  // ---- Wikidata media & descriptions enrichment ----
+  const wikidata = await readJsonSafe(join(ROOT, "data", "wikidata", "media.json"));
+  if (wikidata?.items) {
+    for (const row of byIdentity.values()) {
+      const qid = row.wikidata && wikidata.items[row.wikidata] ? row.wikidata : wikidata.byTitle?.[row.wikipedia ?? ""];
+      const media = qid ? wikidata.items[qid] : null;
+      if (!media) continue;
+      let touched = false;
+      if (!row.image && media.image) {
+        row.image = media.image;
+        touched = true;
+      }
+      if (!row.description && media.description) {
+        row.description = media.description;
+        touched = true;
+      }
+      if (!row.website && media.website) {
+        row.website = media.website;
+        touched = true;
+      }
+      if (touched) stats.wikidataEnriched++;
+    }
+  }
+
+  // Build spatial grid of OSM rows for fast UK Parks + Overture deduping
+  const grid = makeGrid(0.015);
   for (const row of byIdentity.values()) grid.add(row);
 
-  // ---- Natural England (Country Parks & Local Nature Reserves) ----
-  const ne = await readJsonSafe(join(ROOT, "data", "natural-england", "parks.json"));
-  if (ne?.items) {
-    for (const item of ne.items) {
+  // ---- UK Open Parks (Natural England, Forestry England, NatureScot, NRW) ----
+  const ukParks =
+    (await readJsonSafe(join(ROOT, "data", "uk-parks", "parks.json"))) ??
+    (await readJsonSafe(join(ROOT, "data", "natural-england", "parks.json")));
+  if (ukParks?.items) {
+    for (const item of ukParks.items) {
+      const src = item.source ?? "natural-england";
       const candidates = grid.nearby(item.lat, item.lon);
-      const match = candidates.find(
-        (c) =>
-          c.name &&
-          distMetres(item.lat, item.lon, c.lat, c.lon) <= PARK_DUPLICATE_RADIUS_M &&
-          namesSimilar(item.name, c.name),
-      );
+      const match = findDuplicateMatch(item, candidates, {
+        radiusM: PARK_DUPLICATE_RADIUS_M,
+        parkMode: true,
+      });
       if (match) {
-        if (!match.selections.includes("walks-parks")) match.selections.push("walks-parks");
-        match.designation ??= item.designation;
-        match.area_ha ??= item.areaHa ?? null;
-        match.ne_entity ??= item.entity ?? null;
-        match.source_url ??= item.sourceUrl ?? null;
-        if (!match.website && item.website) match.website = item.website;
-        if (!match.extra_sources.includes("natural-england")) {
-          match.extra_sources.push("natural-england");
-        }
-        stats.neEnriched++;
+        mergeEnrichment(
+          match,
+          {
+            selection: "walks-parks",
+            designation: item.designation,
+            area_ha: item.areaHa ?? null,
+            ne_entity: item.entity ?? null,
+            source_url: item.sourceUrl ?? null,
+            website: item.website ?? null,
+          },
+          src,
+        );
+        stats.ukParksEnriched++;
         continue;
       }
 
-      const id = `ne:${item.kind}/${item.ref}`;
+      const id = item.id ?? `ne:${item.kind}/${item.ref}`;
       if (byIdentity.has(id)) continue;
       const row = {
         id,
-        source: "natural-england",
+        source: src,
         verified: false,
         name: item.name,
         selections: ["walks-parks"],
@@ -474,6 +548,7 @@ async function main() {
         lon: item.lon,
         street: null,
         city: null,
+        area_hint: null,
         region: null,
         postcode: null,
         phone: null,
@@ -488,17 +563,18 @@ async function main() {
         mapillary: null,
         panoramax: null,
         toilets: null,
-        operator: "Natural England",
+        operator: item.operator ?? "Natural England",
         brand: null,
         opening_hours: null,
         dog_policy: "unknown",
+        dog_conditional: null,
         designation: item.designation ?? null,
         area_ha: item.areaHa ?? null,
         ne_entity: item.entity ?? null,
         source_url: item.sourceUrl ?? null,
         extra_sources: [],
         notes: `${item.designation ?? "Designated green space"} — check local signs for dog lead and livestock rules.`,
-        provenance: `natural-england:${item.kind}/${item.ref} @ ${ne.fetchedAt ?? builtAt}`,
+        provenance: `${src}:${item.kind}/${item.ref} @ ${ukParks.fetchedAt ?? builtAt}`,
         osm_updated: null,
         checked_on: null,
         created_at: "",
@@ -506,34 +582,71 @@ async function main() {
       };
       byIdentity.set(id, row);
       grid.add(row);
-      stats.neAdded++;
+      stats.ukParksAdded++;
     }
   }
 
-  // ---- Overture Maps Places ----
+  // ---- Overture Maps Places + Cross-Enrichment & Closure Detection ----
   const overture = await readJsonSafe(join(ROOT, "data", "overture", "places.json"));
+  if (overture?.enrichments) {
+    for (const [osmId, enr] of Object.entries(overture.enrichments)) {
+      const existing = byIdentity.get(osmId);
+      if (!existing) continue;
+      if (enr.operatingStatus === "permanently_closed") {
+        const staleOsm = !existing.osm_updated || existing.osm_updated < "2024-01-01";
+        const recentFhrs = existing.fhrs_date && existing.fhrs_date >= "2024-01-01";
+        if (staleOsm && !recentFhrs) {
+          byIdentity.delete(osmId);
+          stats.osmRows--;
+          stats.overtureClosedSkipped++;
+          continue;
+        }
+      }
+      mergeEnrichment(
+        existing,
+        {
+          overture_id: enr.overtureId,
+          phone: enr.phone,
+          website: enr.website,
+          street: enr.street,
+          city: enr.city,
+          postcode: enr.postcode,
+          brand: enr.brand,
+        },
+        "overture",
+      );
+      stats.overtureEnriched++;
+    }
+  }
+
   if (overture?.items) {
     for (const item of overture.items) {
-      if ((item.confidence ?? 0) < 0.90) continue;
-      const targetSelection = item.selection === "dog-parks" ? "walks-parks" : item.selection;
+      const hasContact = !!(item.phone || item.website);
+      const minConf = hasContact ? 0.85 : 0.90;
+      if ((item.confidence ?? 0) < minConf) continue;
+
+      const targetSelection = item.selection;
       if (!knownSelectionIds.has(targetSelection)) continue;
       const candidates = grid.nearby(item.lat, item.lon);
-      const match = candidates.find(
-        (c) =>
-          c.name &&
-          distMetres(item.lat, item.lon, c.lat, c.lon) <= DUPLICATE_RADIUS_M &&
-          namesSimilar(item.name, c.name),
-      );
+      const match = findDuplicateMatch(item, candidates, {
+        radiusM: DUPLICATE_RADIUS_M,
+        parkMode: targetSelection === "dog-parks" || targetSelection === "walks-parks",
+      });
       if (match) {
-        if (!match.selections.includes(targetSelection)) match.selections.push(targetSelection);
-        match.overture_id ??= item.id;
-        if (!match.phone && item.phone) match.phone = item.phone;
-        if (!match.website && item.website) match.website = item.website;
-        if (!match.postcode && item.postcode) match.postcode = item.postcode;
-        if (!match.street && item.street) match.street = item.street;
-        if (!match.city && item.city) match.city = item.city;
-        if (!match.brand && item.brand) match.brand = item.brand;
-        if (!match.extra_sources.includes("overture")) match.extra_sources.push("overture");
+        mergeEnrichment(
+          match,
+          {
+            selection: targetSelection,
+            overture_id: item.id,
+            phone: item.phone,
+            website: item.website,
+            postcode: item.postcode,
+            street: item.street,
+            city: item.city,
+            brand: item.brand,
+          },
+          "overture",
+        );
         stats.overtureEnriched++;
         continue;
       }
@@ -550,6 +663,7 @@ async function main() {
         lon: item.lon,
         street: item.street ?? null,
         city: item.city ?? null,
+        area_hint: null,
         region: null,
         postcode: item.postcode ?? null,
         phone: item.phone ?? null,
@@ -567,7 +681,8 @@ async function main() {
         operator: null,
         brand: item.brand ?? null,
         opening_hours: null,
-        dog_policy: targetSelection === "pet-shops" ? "permitted" : "yes",
+        dog_policy: targetSelection === "pet-shops" ? "permitted" : targetSelection === "dog-parks" ? "designated" : "yes",
+        dog_conditional: null,
         overture_id: null,
         extra_sources: [],
         notes: null,
@@ -596,13 +711,36 @@ async function main() {
 
     for (const [id, existing] of byIdentity) {
       if (existing.source === "curated" || existing.source === "manual") continue;
-      if (distMetres(row.lat, row.lon, existing.lat, existing.lon) > DUPLICATE_RADIUS_M) continue;
+      if (distMetres(row.lat, row.lon, existing.lat, existing.lon) > CURATED_DUPLICATE_RADIUS_M) continue;
       if (!row.name || !existing.name || !namesSimilar(row.name, existing.name)) continue;
       byIdentity.delete(id);
       stats.suppressed.push({ curated: row.id, suppressed: id, name: existing.name });
       if (existing.source === "osm") stats.osmRows--;
     }
     byIdentity.set(row.id, row);
+  }
+
+  // ---- Locality area_hint fallback for unnamed places & missing city ----
+  const cityGrid = makeGrid(0.025);
+  for (const row of byIdentity.values()) {
+    if (row.city && row.name) cityGrid.add(row);
+  }
+  for (const row of byIdentity.values()) {
+    if (!row.city && (!row.name || row.selections.includes("dog-parks") || row.selections.includes("walks-parks"))) {
+      let bestCity = null;
+      let bestDist = 2000;
+      for (const c of cityGrid.nearby(row.lat, row.lon)) {
+        const d = distMetres(row.lat, row.lon, c.lat, c.lon);
+        if (d < bestDist && c.city) {
+          bestDist = d;
+          bestCity = c.city;
+        }
+      }
+      if (bestCity) {
+        row.area_hint = bestCity;
+        stats.areaHintsAdded++;
+      }
+    }
   }
 
   const places = [...byIdentity.values()];
@@ -629,13 +767,19 @@ async function main() {
   log(`\nBuilt data/index.json at ${builtAt}`);
   log(`  OSM: ${stats.osmElements.toLocaleString("en-GB")} elements -> ${stats.osmRows.toLocaleString("en-GB")} rows`);
   for (const [reason, n] of Object.entries(stats.osmSkipped)) log(`    skipped: ${reason} (${n})`);
-  if (stats.fhrsEnriched) log(`  FHRS: enriched ${stats.fhrsEnriched.toLocaleString("en-GB")} venues`);
-  if (stats.neAdded || stats.neEnriched) {
-    log(`  Natural England: +${stats.neAdded} new, ${stats.neEnriched} matched to OSM`);
+  if (stats.fhrsEnriched || stats.fhrsFuzzyEnriched) {
+    log(`  FHRS: ${stats.fhrsEnriched} direct + ${stats.fhrsFuzzyEnriched} fuzzy matched`);
   }
-  if (stats.overtureAdded || stats.overtureEnriched) {
-    log(`  Overture Maps: +${stats.overtureAdded} new, ${stats.overtureEnriched} matched to OSM`);
+  if (stats.wikidataEnriched) log(`  Wikidata: enriched ${stats.wikidataEnriched} places with media/descriptions`);
+  if (stats.ukParksAdded || stats.ukParksEnriched) {
+    log(`  UK Parks: +${stats.ukParksAdded} new, ${stats.ukParksEnriched} matched to OSM`);
   }
+  if (stats.overtureAdded || stats.overtureEnriched || stats.overtureClosedSkipped) {
+    log(
+      `  Overture Maps: +${stats.overtureAdded} new, ${stats.overtureEnriched} matched/enriched, ${stats.overtureClosedSkipped} stale closed skipped`,
+    );
+  }
+  if (stats.areaHintsAdded) log(`  Area hints: added to ${stats.areaHintsAdded} places`);
   log(`  curated: ${stats.curated}, manual: ${stats.manual}`);
   if (stats.curatedErrors.length) {
     log(`  ERRORS in content/places/:`);

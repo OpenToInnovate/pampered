@@ -3,16 +3,7 @@
  *
  * One module, used on both sides of the POST, so the browser cannot submit
  * something the server will reject and the server cannot invent a rule the
- * form never showed. Pure functions only: no fetch, no DOM, no env — which is
- * also what makes it unit-testable and keeps the guard happy, because none of
- * the strings it forbids in browser code can ever appear here.
- *
- * The theme: a "paw report" is a couple of clicks, no account, no cookies.
- * Publication is still moderated — reports reach OpenStreetMap's note queue
- * (where OSM volunteers review them, and every OSM consumer benefits) and the
- * maintainer's KV inbox (drained by `npm run inbox` into yaml drafts). Nothing
- * lands on the shared map unchecked, because "never mark verified that nobody
- * checked" outranks "instant content".
+ * form never showed. Pure functions only: no fetch, no DOM, no env.
  */
 
 export const REPORT_KINDS = [
@@ -25,12 +16,31 @@ export const REPORT_KINDS = [
 
 export type ReportKind = (typeof REPORT_KINDS)[number]["id"];
 
+export const REPORT_FACTS = [
+  { id: "inside", label: "Dogs welcome inside" },
+  { id: "outside", label: "Outside seating only" },
+  { id: "off_leash", label: "Off-lead area" },
+  { id: "no_dogs", label: "No dogs" },
+  { id: "water_bowl", label: "Water bowl" },
+  { id: "dog_treats", label: "Dog treats" },
+  { id: "dog_menu", label: "Dog menu" },
+  { id: "fenced", label: "Fenced" },
+  { id: "confirmed_open", label: "Confirmed open" },
+  { id: "closed", label: "Permanently closed" },
+] as const;
+
+export type ReportFact = (typeof REPORT_FACTS)[number]["id"];
+
+const KNOWN_FACTS = new Set<string>(REPORT_FACTS.map((f) => f.id));
+
 export const NOTE_MIN = 10;
 export const NOTE_MAX = 500;
 
 export interface ReportInput {
   kind: string;
   note: string;
+  /** Optional structured quick-fact chips tapped by the visitor. */
+  facts?: readonly string[];
   /** The honeypot. A filled honeypot is a bot; the error is deliberately vague. */
   website?: string;
   placeId?: string;
@@ -42,6 +52,7 @@ export interface ReportInput {
 export interface CleanReport {
   kind: ReportKind;
   note: string;
+  facts?: ReportFact[];
   placeId?: string;
   placeName?: string;
   lat?: number;
@@ -60,8 +71,6 @@ export function validateReport(input: unknown): Verdict {
   }
   const raw = input as Record<string, unknown>;
 
-  // The honeypot field is invisible to people and irresistible to form spam.
-  // A filled one is turned away without explanation, on purpose.
   if (typeof raw.website === "string" && raw.website.trim() !== "") {
     return { ok: false, error: "The report could not be accepted." };
   }
@@ -77,6 +86,16 @@ export function validateReport(input: unknown): Verdict {
   }
   if (note.length > NOTE_MAX) {
     return { ok: false, error: `Keep it under ${NOTE_MAX} characters — the essentials travel further.` };
+  }
+
+  const facts: ReportFact[] = [];
+  if (Array.isArray(raw.facts)) {
+    for (const f of raw.facts) {
+      if (typeof f === "string" && KNOWN_FACTS.has(f) && !facts.includes(f as ReportFact)) {
+        facts.push(f as ReportFact);
+        if (facts.length >= 6) break;
+      }
+    }
   }
 
   const placeId =
@@ -105,22 +124,26 @@ export function validateReport(input: unknown): Verdict {
     lon = Math.round(lon * 10_000) / 10_000;
   }
 
-  return { ok: true, value: { kind, note, placeId, placeName, lat, lon } };
+  const value: CleanReport = { kind, note, placeId, placeName, lat, lon };
+  if (facts.length) value.facts = facts;
+  return { ok: true, value };
 }
 
-/** The plain-text note that travels to OpenStreetMap and into the yaml draft.
-    Takes the looser ReportInput because the form composes previews before
-    validation runs; kind is treated as opaque here either way. */
+/** The plain-text note that travels to OpenStreetMap and into the yaml draft. */
 export function composeNote(value: ReportInput): string {
   const kindLabel = REPORT_KINDS.find((k) => k.id === value.kind)?.label ?? value.kind;
   const subject = value.placeName ? `“${value.placeName}”` : "A place";
   const ref = value.placeId ? ` (${value.placeId})` : "";
-  return [
+  const factLabels = (value.facts ?? [])
+    .map((id) => REPORT_FACTS.find((f) => f.id === id)?.label)
+    .filter(Boolean);
+  const lines = [
     `[pampered.korg-e.com] ${kindLabel}`,
     `${subject}${ref}`,
-    value.note,
-    "— visitor report from pampered.korg-e.com",
-  ].join("\n");
+  ];
+  if (factLabels.length) lines.push(`Facts: ${factLabels.join(", ")}`);
+  lines.push(value.note, "— visitor report from pampered.korg-e.com");
+  return lines.join("\n");
 }
 
 /** A prefilled OpenStreetMap note, positioned on the place. Null without coords. */

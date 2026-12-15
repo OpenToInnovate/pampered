@@ -119,6 +119,16 @@ async function fetchTile(query, label) {
 }
 
 async function fetchRecursive(selection, bbox, depth, manifestEntry, stats) {
+  if (depth < START_DEPTH) {
+    const merged = new Map();
+    for (const quad of quadrants(bbox)) {
+      for (const el of await fetchRecursive(selection, quad, depth + 1, manifestEntry, stats)) {
+        merged.set(`${el.type}/${el.id}`, el);
+      }
+    }
+    return [...merged.values()];
+  }
+
   const key = tileKey(bbox);
   const tileFile = join(OSM_CACHE_DIR, `${selection.id}.${key}.json`);
 
@@ -200,6 +210,13 @@ async function consolidate(selection, manifest) {
     for (const el of tile.elements ?? []) merged.set(`${el.type}/${el.id}`, el);
   }
   const elements = [...merged.values()];
+  if (!elements.length) {
+    const prev = await loadJson(join(OSM_CACHE_DIR, `${selection.id}.json`));
+    if (prev?.elements?.length) {
+      log(`  ! ${selection.id}: 0 elements fetched — keeping existing ${prev.elements.length} cached elements`);
+      return prev.elements.length;
+    }
+  }
   const stamp = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   await writeFile(
     join(OSM_CACHE_DIR, `${selection.id}.json`),
@@ -250,7 +267,7 @@ async function main() {
   for (const selection of targets) {
     const entry = (manifest.selections[selection.id] ??= { osm: true, tiles: {} });
     entry.tiles ??= {};
-    await fetchRecursive(selection, area.bbox, START_DEPTH, entry, stats);
+    await fetchRecursive(selection, area.bbox, 0, entry, stats);
     const count = await consolidate(selection, manifest);
     log(`  = ${selection.id}: ${count.toLocaleString("en-GB")} unique elements`);
     await writeFile(manifestPath, JSON.stringify({ ...manifest, area: area, ranAt: isoNow() }, null, 2));

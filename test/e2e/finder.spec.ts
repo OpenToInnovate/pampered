@@ -15,11 +15,6 @@ async function openDrawer(page: import("@playwright/test").Page) {
 }
 
 async function filterButton(page: import("@playwright/test").Page, name: RegExp) {
-  await openDrawer(page);
-  const drawerChips = page.locator("#results-drawer .drawer-filters").getByRole("group", { name: /Show on the map/ });
-  if (await drawerChips.isVisible().catch(() => false)) {
-    return drawerChips.getByRole("button", { name }).first();
-  }
   return page.locator(".finder-overlay").getByRole("group", { name: /Show on the map/ }).getByRole("button", { name }).first();
 }
 
@@ -89,12 +84,15 @@ test("toggling a map-top chip changes the URL and the list", async ({ page }) =>
   await expect(foodDrink).toHaveAttribute("aria-pressed", "true");
 });
 
-test("source filter in drawer narrows results and updates URL", async ({ page }) => {
+test("source filter in filter sheet narrows results and updates URL", async ({ page }) => {
   await page.goto("/?sel=walks-parks");
   await expect(page.locator("#results > li").first()).toBeVisible({ timeout: 20_000 });
 
-  await openDrawer(page);
-  const srcGroup = page.getByRole("group", { name: "Filter by data source" });
+  await page.getByRole("button", { name: /Filters/ }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Filters" });
+  await expect(dialog).toBeVisible();
+  await dialog.locator("summary").click();
+  const srcGroup = dialog.getByRole("group", { name: "Filter by data source" });
   const neBtn = srcGroup.getByRole("button", { name: /Natural England/ });
   if (await neBtn.isVisible().catch(() => false)) {
     await neBtn.click();

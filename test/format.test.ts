@@ -4,9 +4,11 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  displayPlaceName,
   formatAddress,
   formatCheckedDate,
   formatDistance,
+  formatOpeningHoursSchedule,
   formatWalkTime,
   joinList,
   openState,
@@ -93,6 +95,38 @@ describe("openState", () => {
     expect(openState(null)).toBeNull();
     expect(openState("")).toBeNull();
     expect(openState("by appointment")).toBeNull();
+  });
+
+  it("handles split shifts, PH off, and 24:00 closing", () => {
+    expect(openState("Mo-Fr 12:00-14:30, 17:30-23:00; PH off", wed(13))).toEqual({
+      label: "Open until 14:30",
+      tone: "good",
+    });
+    expect(openState("Mo-Fr 12:00-14:30, 17:30-23:00; PH off", wed(16))).toEqual({
+      label: "Closed · opens 17:30",
+      tone: "bad",
+    });
+    expect(openState("Mo-Fr 09:00-24:00", wed(22))).toEqual({
+      label: "Open until midnight",
+      tone: "good",
+    });
+  });
+});
+
+describe("displayPlaceName & formatOpeningHoursSchedule", () => {
+  it("falls back to locality context for unnamed places", () => {
+    expect(displayPlaceName({ name: null, areaHint: "Camden" }, "Dog park")).toBe("Dog park · Camden");
+    expect(displayPlaceName({ name: "Regent's Park", city: "London" }, "Walks")).toBe("Regent's Park");
+  });
+
+  it("formats standard OSM opening hours into readable rows", () => {
+    const wed = new Date("2026-10-14T12:00:00+01:00");
+    const rows = formatOpeningHoursSchedule("Mo-Fr 09:00-17:00; Sa 10:00-16:00; Su off", wed);
+    expect(rows).toEqual([
+      { days: "Mon–Fri", hours: "09:00–17:00", isToday: true },
+      { days: "Saturday", hours: "10:00–16:00", isToday: false },
+      { days: "Sunday", hours: "Closed", isToday: false },
+    ]);
   });
 });
 
