@@ -46,10 +46,9 @@ dog_policy:
 
 selections:
   # ---------------------------------------------------------------- eat & drink
-  # Pubs, cafés, bars and restaurants share one chip. They answer the same
-  # question ("where can I eat or drink with the dog?") and four near-identical
-  # rows made the filter bar harder to scan without adding a distinction a
-  # visitor cares about.
+  # Pubs, cafés, bars, restaurants, bakeries and beer gardens share one chip.
+  # Dog=outside rows carry an honest "Outside seating only" pill so visitors
+  # know before arriving whether a pub allows dogs indoors or in the garden.
   - id: food-drink
     label: Pubs, cafés, bars and restaurants that welcome dogs
     short: Food & drink
@@ -58,77 +57,19 @@ selections:
     colour: "#21768B"
     default: true
     minzoom: 11
-    blurb: Tagged in OpenStreetMap as allowing dogs inside.
+    blurb: Tagged in OpenStreetMap as welcoming dogs inside or in outside seating, enriched with UK food hygiene ratings.
     osm:
-      tags:
-        amenity: [pub, bar, restaurant, biergarten, cafe, ice_cream]
-        dog: [yes, permitted, designated, inside]
-
-  # -------------------------------------------------------------- care supplies
-  - id: groomers
-    label: Groomers
-    short: Groomers
-    group: care
-    icon: scissors
-    colour: "#8E48D4"
-    default: true
-    minzoom: 12
-    blurb: Dog grooming, from OpenStreetMap and from places we have checked.
-    osm:
-      # There is no single OSM tag for "groomer". This deliberately catches both
-      # conventions people actually use, and it is the selection most worth
-      # filling in by hand — see AGENTS.md.
       any:
         - tags:
-            shop: [pet]
-            dog: [yes, permitted, designated]
+            amenity: [pub, bar, restaurant, biergarten, cafe, ice_cream, fast_food]
+            dog: [yes, permitted, designated, inside, outside, leashed]
         - tags:
-            shop: [beauty]
-            dog: [yes, permitted, designated]
-
-  - id: vet
-    label: Vets and animal hospitals that welcome dogs
-    short: Vet
-    group: care
-    icon: cross
-    colour: "#CB3030"
-    default: false
-    minzoom: 12
-    blurb: Veterinary practices and animal hospitals in OpenStreetMap.
-    osm:
-      tags:
-        amenity: [veterinary, animal_hospital]
-
-  - id: dog-hotels
-    label: Dog hotels, boarding and kennels
-    short: Dog hotels
-    group: care
-    icon: hotel
-    colour: "#876820"
-    default: false
-    minzoom: 11
-    blurb: Boarding kennels, dog hotels and animal shelters in OpenStreetMap.
-    osm:
-      tags:
-        amenity: [animal_boarding, animal_shelter]
-
-  - id: pet-shops
-    label: Pet shops that welcome dogs
-    short: Pet shops
-    group: care
-    icon: bag
-    colour: "#5D5DD9"
-    minzoom: 12
-    blurb: Pet shops tagged in OpenStreetMap as allowing dogs inside.
-    osm:
-      tags:
-        shop: [pet]
-        dog: [yes, permitted, designated]
+            shop: [coffee, bakery]
+            dog: [yes, permitted, designated, inside, outside, leashed]
 
   # ------------------------------------------------------------------- outside
   # Dog parks and off-lead areas answer the same question — "where can the dog
-  # run?" — so they share one chip. The two OSM tagging schemes stay distinct in
-  # the data; the branch that matched decides the dog policy.
+  # run?" — so they share one chip.
   - id: dog-parks
     label: Dog parks and off-lead areas
     short: Dog parks
@@ -147,18 +88,136 @@ selections:
         - tags:
             off_leash: ["yes"]
 
+  - id: walks-parks
+    label: Dog-friendly parks, beaches, Country Parks and nature reserves
+    short: Walks
+    group: outside
+    icon: tree
+    colour: "#1D7D1D"
+    default: false
+    minzoom: 10
+    blurb: Dog-friendly parks, beaches, Country Parks and Local Nature Reserves from OpenStreetMap and Natural England.
+    osm:
+      any:
+        - tags:
+            leisure: [park, nature_reserve, garden]
+            dog: [yes, permitted, designated, leashed, off_leash]
+        - tags:
+            natural: [beach]
+            dog: [yes, permitted, designated, leashed, off_leash]
+
+  # -------------------------------------------------------------- care supplies
+  - id: groomers
+    label: Dog groomers and grooming salons
+    short: Groomers
+    group: care
+    icon: scissors
+    colour: "#8E48D4"
+    default: false
+    minzoom: 12
+    blurb: Dog grooming salons from OpenStreetMap, Overture Maps and places we have checked.
+    osm:
+      any:
+        - tags:
+            shop: [pet_grooming]
+        - tags:
+            amenity: [animal_grooming]
+        - tags:
+            shop: [beauty]
+            dog: [yes, permitted, designated]
+
+  - id: vet
+    label: Vets and animal hospitals that welcome dogs
+    short: Vet
+    group: care
+    icon: cross
+    colour: "#CB3030"
+    default: false
+    minzoom: 12
+    blurb: Veterinary practices and animal hospitals from OpenStreetMap and Overture Maps.
+    osm:
+      tags:
+        amenity: [veterinary, animal_hospital]
+
+  - id: pet-shops
+    label: Pet shops and supply stores
+    short: Pet shops
+    group: care
+    icon: bag
+    colour: "#5D5DD9"
+    default: false
+    minzoom: 12
+    blurb: Pet shops and supply stores from OpenStreetMap (excluding dog=no) and Overture Maps.
+    osm:
+      any:
+        - tags:
+            shop: [pet]
+          exclude:
+            dog: [no]
+
+  - id: dog-stays
+    label: Dog-friendly hotels, B&Bs and campsites
+    short: Stays
+    group: outside
+    icon: hotel
+    colour: "#C22D86"
+    default: false
+    minzoom: 10
+    blurb: Dog-friendly hotels, B&Bs, campsites and holiday stays in OpenStreetMap.
+    osm:
+      tags:
+        tourism: [hotel, guest_house, camp_site, caravan_site, chalet, hostel, motel]
+        dog: [yes, permitted, designated]
+
+  - id: dog-hotels
+    label: Dog boarding, kennels, daycare and shelters
+    short: Boarding
+    group: care
+    icon: kennel
+    colour: "#876820"
+    default: false
+    minzoom: 11
+    blurb: Boarding kennels, dog daycare and animal shelters from OpenStreetMap and Overture Maps.
+    osm:
+      tags:
+        amenity: [animal_boarding, animal_shelter]
+
   - id: water-bowls
     label: Water bowls and drinking spots
     short: Water
     group: outside
     icon: drop
     colour: "#2E6BC5"
+    default: false
     minzoom: 14
-    # A drinking-water tap rarely has a name. Unnamed taps are still worth a dot
-    # on the map, so this selection keeps them and the UI falls back to "Water".
     allowUnnamed: true
-    blurb: Drinking water that someone has marked as safe for dogs.
+    blurb: Drinking water and dog bowls marked as safe for dogs.
     osm:
-      tags:
-        amenity: [drinking_water]
-        dog: ["yes"]
+      any:
+        - tags:
+            amenity: [drinking_water]
+            dog: ["yes"]
+        - tags:
+            "drinking_water:dog": ["yes"]
+        - tags:
+            "dog:water": ["yes"]
+        - tags:
+            amenity: [watering_place]
+
+  - id: dog-bins
+    label: Dog waste bins and bag dispensers
+    short: Dog bins
+    group: outside
+    icon: bin
+    colour: "#62741B"
+    default: false
+    minzoom: 15
+    allowUnnamed: true
+    blurb: Dog waste bins and bag dispensers recorded in OpenStreetMap.
+    osm:
+      any:
+        - tags:
+            amenity: [waste_basket]
+            waste: [dog_excrement]
+        - tags:
+            vending: [excrement_bags]

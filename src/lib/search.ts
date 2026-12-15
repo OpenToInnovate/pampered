@@ -1,14 +1,9 @@
 /**
- * A published place. This is the shape in `public/data/<selection>.json` and it
- * is the same shape the components consumed from the old API, so nothing
- * downstream had to change when the database left the request path.
- *
- * Every field except the first three is optional, because most OpenStreetMap
- * rows genuinely do not have one. `scripts/build-data.mjs` drops nulls rather
- * than serialising them, which is why `name` can be `null` but `notes` is
- * simply absent.
+ * Browser-side search, filtering, and source counting over the precomputed
+ * static directory. Zero database calls.
  */
 import { openState } from "./format";
+import { placeHasSource } from "./sources";
 
 export interface PlaceRecord {
   id: string;
@@ -40,6 +35,7 @@ export interface PlaceRecord {
   wikipedia?: string;
   wikidata?: string;
   mapillary?: string;
+  panoramax?: string;
   toilets?: string;
   operator?: string;
   brand?: string;
@@ -51,7 +47,29 @@ export interface PlaceRecord {
   ratingBasis?: string;
   cuisine?: string;
   outdoorSeating?: string;
+  indoorSeating?: string;
   wheelchair?: string;
+  internetAccess?: string;
+  takeaway?: string;
+  dietVegan?: string;
+  dietVegetarian?: string;
+  dogWater?: string;
+  dogTreats?: string;
+  dogMenu?: string;
+  fenced?: string;
+  lit?: string;
+  surface?: string;
+  fee?: string;
+  emergency?: string;
+  fhrsId?: string;
+  fhrsRating?: string;
+  fhrsDate?: string;
+  overtureId?: string;
+  neEntity?: string;
+  sourceUrl?: string;
+  areaHa?: number;
+  designation?: string;
+  extraSources?: string[];
   provenance?: string;
   osmUpdated?: string;
   /** YYYY-MM-DD, the newest "last checked" date OpenStreetMap records. Absent when none is recorded. */
@@ -64,75 +82,75 @@ export interface Manifest {
   builtAt: string;
   total: number;
   counts: Record<string, number>;
+  sourceCounts?: Record<string, number>;
   fields: string[];
 }
+
+export type PolicyFilter = "inside" | "off_leash" | null;
 
 export interface SearchParams {
   bbox: [minLon: number, minLat: number, maxLon: number, maxLat: number];
   /** Empty means every loaded selection. */
   selections: readonly string[];
+  /** Empty means every source. */
+  sources?: readonly string[];
   q?: string;
   near?: readonly [number, number] | null;
   radius?: number | null;
   limit?: number;
   /** Only venues that are open right now. */
   openNow?: boolean;
+  /** Quick dog-access filter. */
+  policy?: PolicyFilter;
   /** Restrict vet rows to one provider id (the visitor's own vet). */
   vetProvider?: string | null;
   /** 'near' by metres from the search centre, 'name' alphabetically. */
   order?: "near" | "name";
 }
 
-/** True only when we can prove the place is open at `at`. Records we cannot
- *  prove open are left out — better silent silence than a wrong open door. */
+/** True only when we can prove the place is open at `at`. */
 export function isOpenNow(hours: string | null | undefined, at: Date = new Date()): boolean {
   return openState(hours, at)?.tone === "good";
+}
+
+const INSIDE_POLICIES = new Set(["yes", "inside", "permitted", "designated"]);
+const OFF_LEASH_POLICIES = new Set(["off_leash", "unleashed", "designated"]);
+
+export function matchesPolicyFilter(policy: string | undefined, filter: PolicyFilter): boolean {
+  if (!filter) return true;
+  if (filter === "inside") return INSIDE_POLICIES.has(policy ?? "");
+  if (filter === "off_leash") return OFF_LEASH_POLICIES.has(policy ?? "");
+  return true;
 }
 
 export interface SearchResult {
   places: PlaceRecord[];
   total: number;
-  /**
-   * How many places each selection has in view, counted *before* the selection
-   * filter. That is what makes a chip's count useful: with two chips on, the
-   * ones that are off still show what turning them on would add.
-   */
+  /** Counts per selection before the selection filter. */
   counts: Record<string, number>;
+  /** Counts per source (primary + extraSources) before the source filter. */
+  sourceCounts: Record<string, number>;
   /** True when the viewport held more records than the cap and the counts are a floor. */
   truncated: boolean;
 }
 
-/** A viewport this large is a mistake or an attack; the server used to refuse it. */
 export const MAX_VIEWPORT_SPAN_DEG = 30;
-
-/** Hard cap on how many records one viewport may return. */
 const DEFAULT_LIMIT = 200;
 
-/**
- * Filter, count and sort, entirely in the browser.
- *
- * This is the same logic the server used to run, minus the database. At seven
- * thousand records a linear pass is well under a millisecond, which is why
- * asking a server to do it was always the wrong trade — it cost a network round
- * trip and a slice of an account-wide quota to compute something the CPU does
- * for free.
- *
- * The counts are collected before the selection filter for the reason above;
- * the distance filter applies to both, because "dog parks within a kilometre of
- * me" should not count parks I am not near.
- */
 export function searchPlaces(
   records: readonly PlaceRecord[],
   params: SearchParams,
 ): SearchResult {
   const [minLon, minLat, maxLon, maxLat] = params.bbox;
   const wanted = new Set(params.selections);
+  const wantedSources = new Set(params.sources ?? []);
   const terms = tokenise(params.q);
   const centre = params.near ?? null;
   const radius = params.radius && params.radius > 0 ? params.radius : null;
   const limit = Math.min(500, Math.max(1, params.limit ?? DEFAULT_LIMIT));
 
   const counts: Record<string, number> = {};
+  const sourceCounts: Record<string, number> = {};
   const scored: { rec: PlaceRecord; distance: number | null }[] = [];
   let scanned = 0;
   let truncated = false;
@@ -146,13 +164,9 @@ export function searchPlaces(
       break;
     }
 
-    // Text first: it is the cheapest filter and the one that removes the most.
     if (terms.length && !matchesTerms(rec, terms)) continue;
-
-    // Open now: only venues we can prove are open make the list. A wrong door
-    // sign is worse than no sign at all, and an open-now filter that guesses is
-    // worse than silence.
     if (params.openNow && !isOpenNow(rec.openingHours)) continue;
+    if (params.policy && !matchesPolicyFilter(rec.dogPolicy, params.policy)) continue;
 
     let distance: number | null = null;
     if (centre) {
@@ -160,15 +174,25 @@ export function searchPlaces(
       if (radius != null && distance > radius) continue;
     }
 
-    // The visitor's own vet narrows the vet layer only. Other layers are left
-    // alone: choosing a vet must not hide the pub you are standing outside.
     if (params.vetProvider && rec.selections.includes("vet") && rec.vetProvider !== params.vetProvider) {
       continue;
     }
 
+    // Count source visibility across the matching selection filter (or all if empty)
+    const selectionHit = !wanted.size || rec.selections.some((id) => wanted.has(id));
+    if (selectionHit) {
+      if (rec.source) sourceCounts[rec.source] = (sourceCounts[rec.source] ?? 0) + 1;
+      for (const extra of rec.extraSources ?? []) {
+        sourceCounts[extra] = (sourceCounts[extra] ?? 0) + 1;
+      }
+    }
+
+    const sourceHit = !wantedSources.size || [...wantedSources].some((s) => placeHasSource(rec, s));
+    if (!sourceHit) continue;
+
     for (const id of rec.selections) counts[id] = (counts[id] ?? 0) + 1;
 
-    if (wanted.size && !rec.selections.some((id) => wanted.has(id))) continue;
+    if (!selectionHit) continue;
     scored.push({ rec, distance });
   }
 
@@ -183,8 +207,6 @@ export function searchPlaces(
       cmp = (a.rec.name ?? "").localeCompare(b.rec.name ?? "");
     }
     if (cmp !== 0) return cmp;
-    // The dataset is a public directory and must not reorder by id; the id is
-    // the only stable key that ties records exactly equal on distance or name.
     return (a.rec.id ?? "").localeCompare(b.rec.id ?? "");
   });
 
@@ -194,15 +216,11 @@ export function searchPlaces(
     ),
     total: scored.length,
     counts,
+    sourceCounts,
     truncated,
   };
 }
 
-/**
- * FTS5 is not available in a browser, and it was never the right tool for
- * seven thousand rows. Every word is matched against a lowercase haystack, with
- * `AND` between them, which is what FTS5 was configured to do.
- */
 function tokenise(q: string | undefined): string[] {
   if (!q) return [];
   return q
@@ -214,12 +232,11 @@ function tokenise(q: string | undefined): string[] {
 }
 
 function matchesTerms(rec: PlaceRecord, terms: readonly string[]): boolean {
-  const hay = `${rec.name ?? ""} ${rec.city ?? ""} ${rec.street ?? ""} ${rec.postcode ?? ""}`
+  const hay = `${rec.name ?? ""} ${rec.city ?? ""} ${rec.street ?? ""} ${rec.postcode ?? ""} ${rec.cuisine ?? ""} ${rec.brand ?? ""} ${rec.operator ?? ""} ${rec.designation ?? ""}`
     .toLowerCase();
   return terms.every((t) => hay.includes(t));
 }
 
-/** Great-circle metres. The same function the server used, so distances match. */
 function distMetres(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const p1 = (lat1 * Math.PI) / 180;
   const p2 = (lat2 * Math.PI) / 180;
@@ -229,7 +246,6 @@ function distMetres(lat1: number, lon1: number, lat2: number, lon2: number): num
   return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
-/** Merges selections that were fetched separately, keeping one copy of each id. */
 export function mergeRecords(batches: readonly (readonly PlaceRecord[])[]): PlaceRecord[] {
   const seen = new Map<string, PlaceRecord>();
   for (const batch of batches) {
@@ -238,7 +254,6 @@ export function mergeRecords(batches: readonly (readonly PlaceRecord[])[]): Plac
   return [...seen.values()];
 }
 
-/** The places in `records` that are in any of `selections`, for the map's source. */
 export function filterBySelection(
   records: readonly PlaceRecord[],
   selections: readonly string[],

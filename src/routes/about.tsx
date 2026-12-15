@@ -1,54 +1,132 @@
 /**
- * About, sources, and how to get a place listed. The page that answers "where
- * does this data come from and why should I trust it" before anyone has to ask.
+ * About, every live data source, categories, and how to get a place listed.
  */
 import { Title } from "@solidjs/meta";
+import { A } from "@solidjs/router";
+import { createResource, For, Show } from "solid-js";
+import { selections } from "~/content/selections";
+import { loadManifest } from "~/lib/dataset";
+import { SOURCE_CATALOG } from "~/lib/sources";
 
 export default function About() {
+  const [manifest] = createResource(loadManifest);
+
+  const sourceCount = (id: string) => {
+    const counts = manifest()?.sourceCounts;
+    if (!counts) return null;
+    return counts[id] ?? 0;
+  };
+
+  const selCount = (id: string) => {
+    const counts = manifest()?.counts;
+    if (!counts) return null;
+    return counts[id] ?? 0;
+  };
+
   return (
     <main class="page">
-      <Title>About — Pampered</Title>
+      <Title>About & Sources — Pampered</Title>
       <h1>About Pampered</h1>
       <p>
-        Pampered is a map of places that welcome dogs: cafés, pubs, bars and restaurants that allow
-        them inside, groomers and pet shops that allow dogs, dog parks and off-lead areas and water
-        bowls.
-        A place only appears if someone has recorded that dogs are welcome there. Places with no
-        dog information are left off rather than shown with a shrug.
+        Pampered is a dog-friendly map and route planner for Great Britain: pubs, cafés, parks,
+        walks, groomers, vets, pet shops, dog-friendly stays, boarding, water bowls and dog bins.
+        Every pin traces cleanly to an open source or a human check, and directions work right inside
+        the map without handing you off to Google Maps.
       </p>
 
-      <h2>Where the data comes from</h2>
+      <h2 id="sources">Every data source</h2>
       <p>
-        Most of it comes from{" "}
-        <a href="https://www.openstreetmap.org/copyright" rel="noopener">
-          OpenStreetMap
-        </a>
-        , the free map of the world, under the Open Database Licence. Mappers record a{" "}
-        <code>dog=yes</code> tag on venues that allow dogs, and we pull those tags when we rebuild
-        the map. Every venue page shows the date its dog information was last checked, and
-        whether anyone has checked it since. We do not guess: a venue with no dog tag is not on the
-        map.
+        We combine multiple open datasets at build time (never touching a database on page views).
+        You can filter the map to any source below or inspect the exact upstream record on any place card.
       </p>
+      <Show when={manifest()?.builtAt}>
+        {(builtAt) => (
+          <p class="tiny muted">
+            Current published index: <strong>{manifest()?.total.toLocaleString("en-GB")}</strong>{" "}
+            places · built {builtAt().slice(0, 10)}.
+          </p>
+        )}
+      </Show>
+
+      <div class="about-sources-grid">
+        <For each={SOURCE_CATALOG}>
+          {(src) => (
+            <article class="about-source-card">
+              <div class="row">
+                <strong>{src.label}</strong>
+                <span class="spacer" />
+                <span class="pill pill-unknown">{src.licence}</span>
+              </div>
+              <p class="tiny muted">{src.description}</p>
+              <div class="row about-source-actions">
+                <Show when={sourceCount(src.id) != null}>
+                  <span class="tiny">
+                    <strong>{sourceCount(src.id)!.toLocaleString("en-GB")}</strong> places
+                  </span>
+                </Show>
+                <span class="spacer" />
+                <Show when={src.url.startsWith("http")}>
+                  <a href={src.url} rel="noopener noreferrer" target="_blank" class="tiny">
+                    Upstream ↗
+                  </a>
+                </Show>
+                <A href={`/?src=${encodeURIComponent(src.id)}`} class="btn btn-quiet tiny">
+                  Filter map →
+                </A>
+              </div>
+            </article>
+          )}
+        </For>
+      </div>
+
+      <h2>Map categories</h2>
+      <div class="about-sources-grid">
+        <For each={selections}>
+          {(sel) => (
+            <article class="about-source-card">
+              <div class="row">
+                <span
+                  class="about-colour-dot"
+                  style={{ background: sel.colour }}
+                  aria-hidden="true"
+                />
+                <strong>{sel.short}</strong>
+                <span class="spacer" />
+                <Show when={selCount(sel.id) != null}>
+                  <span class="tiny muted">{selCount(sel.id)!.toLocaleString("en-GB")}</span>
+                </Show>
+              </div>
+              <p class="tiny muted">{sel.blurb}</p>
+              <div class="row">
+                <A href={`/?sel=${encodeURIComponent(sel.id)}`} class="btn btn-quiet tiny">
+                  Show on map →
+                </A>
+              </div>
+            </article>
+          )}
+        </For>
+      </div>
+
+      <h2>Built-in directions</h2>
       <p>
-        The rest is checked by hand. A venue marked <strong>Checked by us</strong> is somewhere a
-        person has actually confirmed. A venue marked <strong>Not checked yet</strong> is somewhere
-        reported but unconfirmed — shown, but honestly labelled.
+        Walk, cycle and drive directions run directly on the map via open{" "}
+        <a href="https://valhalla.openstreetmap.de" rel="noopener noreferrer" target="_blank">
+          Valhalla
+        </a>{" "}
+        and{" "}
+        <a href="https://routing.openstreetmap.de" rel="noopener noreferrer" target="_blank">
+          OSRM
+        </a>{" "}
+        routing servers hosted by FOSSGIS e.V. using OpenStreetMap road and footpath geometry. Your
+        live GPS position stays in your browser and is never stored or logged.
       </p>
 
       <h2>Add a place</h2>
       <p>
-        Know somewhere dogs are welcome that is not on the map? The fastest way it gets listed is
-        to add it to OpenStreetMap yourself — tag the venue with <code>dog=yes</code> and it will
-        appear here on the next refresh. If that sounds like work, email the name, address and what you know to{" "}
-        <a href="mailto:hello@korg-e.com">hello@korg-e.com</a> and we will check it and add it by
-        hand.
-      </p>
-
-      <h2>Bookings</h2>
-      <p>
-        Where a venue takes bookings, the venue page links to whoever already takes them. Pampered
-        never takes a booking, never holds a deposit and never charges a venue to appear. There is
-        no account, no sign-in, and no tracking beyond what the map tiles need to load.
+        Know somewhere dogs are welcome that is not on the map? Tap any place on the map and press{" "}
+        <strong>Add a detail</strong>, or add <code>dog=yes</code> on OpenStreetMap so every map
+        consumer benefits. You can also email{" "}
+        <a href="mailto:hello@korg-e.com">hello@korg-e.com</a>.
       </p>
 
       <h2 id="sponsorship">Sponsorship and your vet</h2>
@@ -63,17 +141,6 @@ export default function About() {
         chips or the order of results: a sponsor's practices are never ranked above anyone else's,
         and a rating shown on a practice is built only from the details we can verify, never from
         reviews or from whether the provider pays.
-      </p>
-      <p>
-        Vets on the map come from OpenStreetMap, like every other place. A provider being listed is
-        not an endorsement, and being absent is not a judgement.
-      </p>
-
-      <h2>Corrections</h2>
-      <p>
-        A venue that has stopped welcoming dogs should leave the map. If the data came from
-        OpenStreetMap, correcting it there fixes it everywhere. Otherwise email{" "}
-        <a href="mailto:hello@korg-e.com">hello@korg-e.com</a>.
       </p>
     </main>
   );

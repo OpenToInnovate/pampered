@@ -28,12 +28,13 @@ export type DogPolicy = (typeof DOG_POLICIES)[number];
  * checked it. The UI is not allowed to describe a `manual` row as verified, and
  * `scripts/validate.mjs` fails the build if it tries.
  */
-export const PLACE_SOURCES = ["osm", "curated", "manual"] as const;
+export const PLACE_SOURCES = ["osm", "overture", "natural-england", "curated", "manual"] as const;
 export type PlaceSource = (typeof PLACE_SOURCES)[number];
 
 /** One branch of a selection's OSM query. Branches are OR'd, keys within are AND'd. */
 export interface OsmTagMatch {
   tags: Record<string, string[]>;
+  exclude?: Record<string, string[]>;
 }
 
 export interface OsmQuerySpec {

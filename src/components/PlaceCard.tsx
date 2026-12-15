@@ -1,20 +1,15 @@
 /**
- * One row in the result list. Three lines and a pill, never a paragraph:
- *
- *   Name                                  340 m
- *   Dogs welcome inside · Open until 17:00
- *   1 Example Street, London
- *
- * A venue with no name shows its selection label ("Dog park") instead of
- * nothing, because an unnamed pin that opens an unnamed card is a dead end.
+ * One row in the result list, with category-tinted icon, distance + walk time,
+ * source/hygiene badges, and a quick Directions button.
  */
 import { A } from "@solidjs/router";
 import FurryPaw from "~/components/FurryPaw";
 import Stars from "~/components/Stars";
 import { SelectionIcon } from "~/map/icons";
-import { dogPolicyLabel, dogPolicyTone, selection } from "~/content/selections";
-import { formatDistance, openState } from "~/lib/format";
+import { colourOf, dogPolicyLabel, dogPolicyTone, selection } from "~/content/selections";
+import { formatDistance, formatWalkTime, openState } from "~/lib/format";
 import type { PlaceRecord as SlimPlace } from "~/lib/search";
+import { sourceShort } from "~/lib/sources";
 
 function toneClass(tone: string): string {
   return tone === "good" ? "pill-good" : tone === "warn" ? "pill-warn" : tone === "bad" ? "pill-bad" : "pill-unknown";
@@ -30,6 +25,9 @@ export function SourceBadge(props: { source: string; verified: boolean | number 
   if (props.source === "manual") {
     return <span class="pill pill-unknown">Not checked yet</span>;
   }
+  if (props.source === "overture" || props.source === "natural-england") {
+    return <span class="pill pill-unknown">{sourceShort(props.source)}</span>;
+  }
   return null;
 }
 
@@ -38,17 +36,19 @@ export default function PlaceCard(props: {
   selected: boolean;
   href: string;
   onSelect: (id: string) => void;
+  onDirections?: (place: SlimPlace) => void;
 }) {
   const p = () => props.place;
+  const primaryId = () => p().primary ?? p().selections[0] ?? "dog-parks";
   const displayName = () => {
     const named = p().name;
     if (named) return named;
-    const primary = p().primary ?? p().selections[0];
-    return selection(primary ?? "")?.short ?? selection(primary ?? "")?.label ?? "Place";
+    return selection(primaryId())?.short ?? selection(primaryId())?.label ?? "Place";
   };
   const open = () => openState(p().openingHours);
   const policy = () => p().dogPolicy ?? "unknown";
-  const icon = (): string => selection(p().primary ?? p().selections[0] ?? "")?.icon ?? "paw";
+  const icon = (): string => selection(primaryId())?.icon ?? "paw";
+  const colour = () => colourOf(primaryId());
 
   return (
     <li>
@@ -58,10 +58,6 @@ export default function PlaceCard(props: {
         role="group"
         aria-label={displayName()}
       >
-        {/* Tapping the row selects the pin and opens the mini-card; the
-            chevron is the only navigation, so a tap never does both at once.
-            Making the whole row a link meant the two happened together and
-            raced each other. */}
         <button
           type="button"
           class="place-card-main place-card-select"
@@ -69,11 +65,16 @@ export default function PlaceCard(props: {
           onClick={() => props.onSelect(p().id)}
         >
           <span class="row place-card-top">
-            <SelectionIcon name={icon()} size={18} class="place-card-icon" />
+            <span class="place-card-icon" style={{ "--chip-colour": colour() }}>
+              <SelectionIcon name={icon()} size={16} />
+            </span>
             <strong class="place-card-name">{displayName()}</strong>
             <span class="spacer" />
             {p().distance != null && (
-              <span class="place-card-distance muted">{formatDistance(p().distance)}</span>
+              <span class="place-card-distance muted">
+                {formatDistance(p().distance)}
+                <span class="place-card-walk"> · {formatWalkTime(p().distance)}</span>
+              </span>
             )}
           </span>
           <span class="row place-card-pills">
@@ -81,6 +82,7 @@ export default function PlaceCard(props: {
               {dogPolicyLabel(policy())}
             </span>
             {open() && <span class={`pill ${toneClass(open()!.tone)}`}>{open()!.label}</span>}
+            {p().fhrsRating && <span class="pill pill-good">FHRS {p().fhrsRating}/5</span>}
             {p().selections.includes("vet") && p().rating != null && <Stars value={p().rating!} basis={p().ratingBasis} />}
             <SourceBadge source={p().source} verified={p().verified} />
           </span>
@@ -91,6 +93,19 @@ export default function PlaceCard(props: {
             </span>
           )}
         </button>
+        {props.onDirections && (
+          <button
+            type="button"
+            class="place-card-dir"
+            aria-label={`Directions to ${displayName()}`}
+            title={`Directions to ${displayName()}`}
+            onClick={() => props.onDirections?.(p())}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="3 11 22 2 13 21 11 13 3 11" />
+            </svg>
+          </button>
+        )}
         <A href={props.href} class="place-card-go" aria-label={`Details for ${displayName()}`}>
           <span aria-hidden="true">›</span>
         </A>
@@ -112,7 +127,7 @@ export function EmptyList(props: { q: string; selectionCount: number; openNow: b
           ? "Every selection is switched off. Switch one back on to see its places."
           : props.openNow
             ? "Nothing provably open right now is in view. Switch Open now off, or zoom out."
-            : "Try zooming out, clearing the search, or switching on another selection."}
+            : "Try zooming out, clearing the search or source filter, or switching on another category."}
       </p>
     </div>
   );

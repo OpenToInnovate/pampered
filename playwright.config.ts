@@ -5,6 +5,7 @@ const PORT = Number(process.env.PAMPERED_PORT ?? 5175);
 export default defineConfig({
   testDir: "./test/e2e",
   fullyParallel: false,
+  workers: 1,
   retries: process.env.CI ? 2 : 0,
   timeout: 45_000,
   use: {

@@ -176,6 +176,45 @@ describe("searchPlaces", () => {
     const names = result.places.map((p) => p.name).sort();
     expect(names).toEqual(ALL.map((p) => p.name).sort());
   });
+
+  it("filters by source and counts primary + extraSources", () => {
+    const fhrsPub = place("f1", 51.51, -0.11, {
+      name: "FHRS Pub",
+      source: "osm",
+      extraSources: ["fhrs"],
+    });
+    const ovGroomer = place("o1", 51.51, -0.11, {
+      name: "Overture Groomer",
+      source: "overture",
+    });
+    const resAll = searchPlaces([fhrsPub, ovGroomer], { bbox: GB, selections: [] });
+    expect(resAll.sourceCounts["osm"]).toBe(1);
+    expect(resAll.sourceCounts["fhrs"]).toBe(1);
+    expect(resAll.sourceCounts["overture"]).toBe(1);
+
+    const onlyFhrs = searchPlaces([fhrsPub, ovGroomer], {
+      bbox: GB,
+      selections: [],
+      sources: ["fhrs"],
+    });
+    expect(onlyFhrs.places.map((p) => p.id)).toEqual(["f1"]);
+  });
+
+  it("filters by quick dog policy", () => {
+    const inside = place("p1", 51.51, -0.11, { dogPolicy: "yes" });
+    const outside = place("p2", 51.51, -0.11, { dogPolicy: "outside" });
+    const offLead = place("p3", 51.51, -0.11, { dogPolicy: "off_leash" });
+    expect(
+      searchPlaces([inside, outside, offLead], { bbox: GB, selections: [], policy: "inside" }).places.map(
+        (p) => p.id,
+      ),
+    ).toEqual(["p1"]);
+    expect(
+      searchPlaces([inside, outside, offLead], { bbox: GB, selections: [], policy: "off_leash" }).places.map(
+        (p) => p.id,
+      ),
+    ).toEqual(["p3"]);
+  });
 });
 
 describe("mergeRecords", () => {

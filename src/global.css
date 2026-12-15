@@ -547,6 +547,7 @@ a {
 }
 
 .report-head {
+  flex: none;
   gap: 8px;
   font-size: 16px;
 }
@@ -609,6 +610,7 @@ a {
 }
 
 .report-done {
+  flex: none;
   align-items: center;
   text-align: center;
 }
@@ -672,6 +674,12 @@ body:has(.finder) .site-footer {
   display: none;
 }
 
+.header-search-active {
+  color: var(--ink);
+  font-weight: 700;
+  border-color: var(--accent);
+}
+
 @media (max-width: 719.98px) {
   .header-search {
     display: inline-flex;
@@ -684,6 +692,11 @@ body:has(.finder) .site-footer {
     color: var(--ink-3);
     font-weight: 500;
     box-shadow: var(--shadow-1);
+  }
+
+  .header-search.header-search-active {
+    color: var(--ink);
+    font-weight: 700;
   }
 
   .header-search span {
@@ -825,13 +838,46 @@ body:has(.finder) .site-footer {
   margin: 20px 0 0;
 }
 
-/* On a phone the map row is gone: search lives in the header pill and the
-   filters live in the drawer. Hide the desktop overlay entirely, or its chips
-   and search bar sit on top of the map again. */
+/* On a phone the search box lives in the header pill and the secondary tools
+   live in the drawer, while the category chips rail stays directly on the map
+   right below the floating header for one-tap access. */
 @media (max-width: 719.98px) {
   .finder .finder-overlay {
+    top: calc(var(--safe-top) + 58px);
+    padding: 4px calc(var(--safe-right) + 8px) 0 calc(var(--safe-left) + 8px);
+  }
+
+  .finder .finder-overlay .search-bar,
+  .finder .finder-overlay .finder-tools {
     display: none;
   }
+
+  .finder .finder-overlay .chips {
+    padding: 2px 4px 6px;
+  }
+}
+
+.overlay-matches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.overlay-match-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
 }
 
 /* ------------------------------------------------------- mini card bounds */

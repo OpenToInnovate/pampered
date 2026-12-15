@@ -1,23 +1,12 @@
 /**
  * The map on the page. A thin Solid shell around `controller.ts`.
- *
- * The shell does three things and nothing else: it creates the controller once
- * the container exists, it translates prop changes into controller calls, and
- * it translates controller events into prop callbacks. All data fetching, URL
- * writing and selection state live in the parent — the map never fetches and
- * never writes the URL, because a component that both moves and reports where
- * it moved is a feedback loop waiting for a reason.
- *
- * Accessibility: the map container is `aria-hidden`. The result list is the
- * interface for screen readers and keyboards, and every pin has a list twin.
- * Hiding the map is not hiding information; it is refusing to present a
- * canvas of coloured dots as if it were navigable content.
  */
-import { createEffect, onCleanup, onMount } from "solid-js";
+import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { primarySelectionId } from "~/content/selections";
-import type { Bbox } from "~/lib/geo";
+import type { Bbox, LonLat } from "~/lib/geo";
 import { createMap, toPinFeatures } from "./controller";
 import type { Camera, MapHandle, PinFeature, SelectionStyle } from "./controller";
+import type { RouteMapState, UserLocationState } from "./route-layer";
 import type { TubeData } from "./tube";
 import { sameCamera } from "./camera";
 import type { CameraLike } from "./camera";
@@ -40,17 +29,32 @@ interface Props {
   activeSelections: readonly string[];
   selectedId: string | null;
   styles: SelectionStyle[];
+  route?: RouteMapState | null;
+  routeFitKey?: string | null;
+  userLocation?: UserLocationState | null;
+  followUser?: boolean;
+  pickPointMode?: boolean;
   onViewport: (bbox: Bbox, camera: Camera) => void;
   onSelect: (id: string | null) => void;
+  onPickPoint?: (coords: LonLat) => void;
+  onSelectAltRoute?: (index: number) => void;
+  onUserDrag?: () => void;
   onFailed: (reason: string) => void;
+  onTubeLoaded?: (data: TubeData) => void;
 }
 
 export default function MapView(props: Props) {
   let container: HTMLDivElement | undefined;
   let handle: MapHandle | null = null;
-  /** The last camera the URL was told about, from the map or from a URL change we applied. */
   let lastEmitted: CameraLike | null = null;
   let ro: ResizeObserver | undefined;
+
+  const fitPadding = () => {
+    const mobile = typeof window !== "undefined" && window.innerWidth < 720;
+    return mobile
+      ? { top: 150, bottom: 250, left: 36, right: 36 }
+      : { top: 160, bottom: 260, left: 60, right: 60 };
+  };
 
   onMount(() => {
     if (!container) {
@@ -59,15 +63,15 @@ export default function MapView(props: Props) {
     }
     let cancelled = false;
 
-    // The controller is dynamically imported with the map itself: there is no
-    // reason to ship MapLibre to a visitor whose device has already told us it
-    // cannot run it, and none to ship it for the server render either.
     void createMap(container, props.camera, props.styles, {
       onMoveEnd: (bbox, camera) => {
         lastEmitted = { centre: camera.centre, zoom: camera.zoom, bearing: 0, pitch: 0 };
         props.onViewport(bbox, camera);
       },
       onSelect: (id) => props.onSelect(id),
+      onPickPoint: (coords) => props.onPickPoint?.(coords),
+      onSelectAltRoute: (idx) => props.onSelectAltRoute?.(idx),
+      onUserDrag: () => props.onUserDrag?.(),
       onFailed: (reason) => {
         if (!cancelled) props.onFailed(reason);
       },
@@ -86,20 +90,27 @@ export default function MapView(props: Props) {
         return;
       }
       handle = h;
-      if (!h) return; // onFailed already fired
+      if (!h) return;
       lastEmitted = { centre: props.camera.centre, zoom: props.camera.zoom, bearing: 0, pitch: 0 };
       h.setAllFeatures(toPinFeatures(props.places, primarySelectionFallback));
       h.setActiveSelections(props.activeSelections);
       h.setSelected(props.selectedId);
+      h.setPickPointMode(!!props.pickPointMode);
+      if (props.route) {
+        h.setRoute(props.route, { padding: fitPadding() });
+      }
+      if (props.userLocation) {
+        h.setUserLocation(props.userLocation, props.followUser);
+      }
 
-      // Landmarks, not venues: a small committed asset, fetched once. If it is
-      // missing or malformed the map is still a map, just without roundels —
-      // the one failure that needs no message, because nothing is claimed.
       void fetch("/data/tube.json", { cache: "force-cache" })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           const tube = data as TubeData | null;
-          if (!cancelled && tube && Array.isArray(tube.stations)) h.setTube(tube);
+          if (!cancelled && tube && Array.isArray(tube.stations)) {
+            h.setTube(tube);
+            props.onTubeLoaded?.(tube);
+          }
         })
         .catch(() => {});
     });
@@ -115,8 +126,6 @@ export default function MapView(props: Props) {
     });
   });
 
-  // Places in, pins out. Runs on every fetch; the controller diffs nothing and
-  // just sets the data, which for a few hundred points is cheaper than diffing.
   createEffect(() => {
     const places = props.places;
     if (handle) handle.setAllFeatures(toPinFeatures(places, primarySelectionFallback));
@@ -130,10 +139,7 @@ export default function MapView(props: Props) {
     const id = props.selectedId;
     if (!handle) return;
     handle.setSelected(id);
-    if (!id) return;
-    // A tap on the map is already looking at the pin. A tap in the list usually
-    // is not. Flying only when the pin is off-screen tells the two apart
-    // without the parent having to say which one it was.
+    if (!id || props.route) return;
     const pin = props.places.find((p) => p.id === id);
     if (!pin) return;
     const bbox = handle.getBbox();
@@ -147,15 +153,35 @@ export default function MapView(props: Props) {
     }
   });
 
-  // The URL is the source of truth for the camera *when something other than the
-  // map changed it* — a region jump, back/forward, a shared link. A URL value
-  // that is just the echo of the map's own last move is ignored, because
-  // flying the map to its own echo is the snap loop. `lastEmitted` holds the
-  // map's last reported position, and `sameCamera` compares it in the URL's own
-  // precision, so an echo always matches and the map is never flown to itself.
+  let lastFitKey: string | null = null;
+  createEffect(() => {
+    const route = props.route ?? null;
+    const fitKey = props.routeFitKey ?? null;
+    if (!handle) return;
+    const shouldFit = !!(route && fitKey && fitKey !== lastFitKey && !props.followUser);
+    if (shouldFit) lastFitKey = fitKey;
+    if (!route) lastFitKey = null;
+    handle.setRoute(route, shouldFit ? { padding: fitPadding() } : undefined);
+  });
+
+  createEffect(() => {
+    const loc = props.userLocation ?? null;
+    const follow = !!props.followUser;
+    if (handle) handle.setUserLocation(loc, follow);
+  });
+
+  createEffect(
+    on(
+      () => !!props.pickPointMode,
+      (active) => {
+        if (handle) handle.setPickPointMode(active);
+      },
+    ),
+  );
+
   createEffect(() => {
     const wanted = props.camera;
-    if (!handle) return;
+    if (!handle || props.followUser) return;
     if (sameCamera(lastEmitted, wanted)) return;
     lastEmitted = wanted;
     handle.flyToCamera(wanted);
@@ -171,6 +197,5 @@ export default function MapView(props: Props) {
   );
 }
 
-// Re-exported so routes can name the types without importing the controller.
 export type { Bbox, Camera, SelectionStyle };
-export type { PinFeature };
+export type { PinFeature, RouteMapState, UserLocationState };

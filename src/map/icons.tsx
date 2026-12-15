@@ -26,6 +26,9 @@ export const ICON_NAMES = [
   "paw",
   "paw-off",
   "drop",
+  "tree",
+  "kennel",
+  "bin",
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];
@@ -83,6 +86,15 @@ export const ICON_PATHS: Record<IconName, IconDef> = {
   },
   drop: {
     stroke: "M12 3.5c3.4 4.4 5.8 7.7 5.8 11a5.8 5.8 0 0 1-11.6 0c0-3.3 2.4-6.6 5.8-11z",
+  },
+  tree: {
+    stroke: "M12 3l-5.5 7.5h3.2L6 16h12l-3.7-5.5h3.2L12 3z M12 16v5",
+  },
+  kennel: {
+    stroke: "M3.5 11.5L12 4.5l8.5 7 M5.5 10.5V20h13v-9.5 M9.5 20v-4.5a2.5 2.5 0 0 1 5 0V20",
+  },
+  bin: {
+    stroke: "M4.5 7h15 M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2 M6.5 7l1 13a1 1 0 0 0 1 .9h7a1 1 0 0 0 1-.9l1-13 M10 11v6 M14 11v6",
   },
 };
 

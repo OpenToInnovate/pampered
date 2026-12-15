@@ -19,8 +19,9 @@
  * Writes:
  *   public/data/manifest.json      counts, build time, field list
  *   public/data/<selection>.json   slim records for that selection
- *   data/published.json            the whole thing, bundled into the Worker
- *                                   for server-rendering venue pages
+ *   public/data/p/<00..ff>.json    256 sharded maps for venue pages (so the
+ *                                  Worker never bundles published.json)
+ *   data/published.json            the whole thing, kept for build/inspection
  *
  * Null fields are dropped rather than serialised. Most OpenStreetMap rows have
  * no notes, no phone and no booking link, and an explicit null for each of those
@@ -86,7 +87,30 @@ function publish(place) {
     ratingBasis: place.rating_basis,
     cuisine: place.cuisine,
     outdoorSeating: place.outdoor_seating,
+    indoorSeating: place.indoor_seating,
     wheelchair: place.wheelchair,
+    internetAccess: place.internet_access,
+    takeaway: place.takeaway,
+    dietVegan: place.diet_vegan,
+    dietVegetarian: place.diet_vegetarian,
+    dogWater: place.dog_water,
+    dogTreats: place.dog_treats,
+    dogMenu: place.dog_menu,
+    fenced: place.fenced,
+    lit: place.lit,
+    surface: place.surface,
+    fee: place.fee,
+    emergency: place.emergency,
+    panoramax: place.panoramax,
+    fhrsId: place.fhrs_id,
+    fhrsRating: place.fhrs_rating,
+    fhrsDate: place.fhrs_date,
+    overtureId: place.overture_id,
+    neEntity: place.ne_entity,
+    sourceUrl: place.source_url,
+    areaHa: place.area_ha,
+    designation: place.designation,
+    extraSources: place.extra_sources?.length ? place.extra_sources : undefined,
     provenance: place.provenance,
     osmUpdated: place.osm_updated,
     checkedOn: place.checked_on,
@@ -100,6 +124,16 @@ function publish(place) {
 function round(n, places) {
   const f = 10 ** places;
   return Math.round(n * f) / f;
+}
+
+/** Keep identical to `placeShard` in `src/lib/place-shard.ts`. */
+function placeShard(id) {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) & 0xff).toString(16).padStart(2, "0");
 }
 
 /** Bytes, so the log can be compared against the payload budget in AGENTS.md. */
@@ -205,17 +239,29 @@ async function main() {
     log(`  ${selection.id.padEnd(13)} ${String(counts[selection.id]).padStart(5)}  ${kb(body.length).padStart(6)} raw  ${kb(gz).padStart(6)} gzip`);
   }
 
+  const sourceCounts = {};
+  for (const rec of records) {
+    if (rec.source) sourceCounts[rec.source] = (sourceCounts[rec.source] ?? 0) + 1;
+    for (const extra of rec.extraSources ?? []) {
+      sourceCounts[extra] = (sourceCounts[extra] ?? 0) + 1;
+    }
+  }
+
   const manifest = {
     builtAt,
     total: records.length,
     counts,
+    sourceCounts,
     fields: [
       "id", "name", "lat", "lon", "primary", "selections", "dogPolicy", "source", "verified",
       "city", "street", "postcode", "openingHours", "phone", "website", "instagram",
       "notes", "bookingUrl", "bookingLabel", "image", "description", "email",
-      "facebook", "wikipedia", "wikidata", "mapillary", "toilets", "operator",
-      "cuisine", "outdoorSeating", "wheelchair", "provenance", "osmUpdated", "checkedOn",
-      "brand", "vetProvider", "rating", "ratingBasis",
+      "facebook", "wikipedia", "wikidata", "mapillary", "panoramax", "toilets", "operator",
+      "cuisine", "outdoorSeating", "indoorSeating", "wheelchair", "internetAccess", "takeaway",
+      "dietVegan", "dietVegetarian", "dogWater", "dogTreats", "dogMenu", "fenced", "lit",
+      "surface", "fee", "emergency", "fhrsId", "fhrsRating", "fhrsDate", "overtureId",
+      "neEntity", "sourceUrl", "areaHa", "designation", "extraSources",
+      "provenance", "osmUpdated", "checkedOn", "brand", "vetProvider", "rating", "ratingBasis",
     ],
   };
   await writeFile(join(OUT_DIR, "manifest.json"), JSON.stringify(manifest, null, 2));
@@ -268,8 +314,23 @@ async function main() {
     }
   }
 
-  // The full set, bundled into the Worker so a venue page can be server-rendered
-  // without a database and without the client downloading a second dataset.
+  // 256 static JSON buckets (`public/data/p/00.json`..`ff.json`), keyed by
+  // place id, so venue pages fetch one small shard via Workers Assets instead
+  // of bundling the entire directory into the Worker.
+  const shardDir = join(OUT_DIR, "p");
+  await mkdir(shardDir, { recursive: true });
+  const shards = Array.from({ length: 256 }, () => ({}));
+  for (const rec of records) {
+    const idx = Number.parseInt(placeShard(rec.id), 16);
+    shards[idx][rec.id] = rec;
+  }
+  await Promise.all(
+    shards.map((bucket, i) =>
+      writeFile(join(shardDir, `${i.toString(16).padStart(2, "0")}.json`), JSON.stringify(bucket)),
+    ),
+  );
+
+  // The full set, kept on disk for offline inspection and build verification.
   await writeFile(join(ROOT, "data", "published.json"), JSON.stringify({ builtAt, places: records }));
 
   const manifestBody = await readFile(join(OUT_DIR, "manifest.json"), "utf8");

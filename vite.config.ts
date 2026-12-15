@@ -39,19 +39,25 @@ export default defineConfig({
     // The Cloudflare Workers output format. Without it the build produces no
     // wrangler.json for `wrangler deploy` to read.
     preset: "cloudflare_module",
-    // Pre-rendering puts the about page and every curated venue
-    // into .output/public, where Workers Assets serves them from the edge
-    // without invoking the Worker at all. The homepage is the most-requested URL
-    // on the site, so this is the single largest saving available.
+    // Pre-rendering puts "/", "/about", and every curated venue into
+    // .output/public, where Workers Assets serves them from the edge without
+    // invoking the Worker at all. The homepage is the most-requested URL on
+    // the site, so serving "/" as a hydration-safe static shell eliminates
+    // Worker CPU on every crawl and visit.
     prerender: {
-      // Deliberately NOT "/". The homepage is driven entirely by its query
-      // string — ?sel= and ?at= decide what it renders — and a pre-rendered file
-      // is served for every variant of it. The server would draw the default
-      // London view while the browser hydrated a different one, and Solid throws
-      // on the mismatch. "/" is server-rendered instead, which costs one Worker
-      // request and zero database rows.
-      routes: ["/about", ...curatedVenueRoutes()],
+      routes: ["/", "/about", ...curatedVenueRoutes()],
       failOnError: true,
+    },
+    routeRules: {
+      "/data/**": {
+        headers: { "cache-control": "public, max-age=300, s-maxage=86400, stale-while-revalidate=86400" },
+      },
+      "/robots.txt": {
+        headers: { "cache-control": "public, max-age=86400" },
+      },
+      "/p/**": {
+        headers: { "cache-control": "public, max-age=600, s-maxage=86400, stale-while-revalidate=86400" },
+      },
     },
     // Nitro reads wrangler.jsonc in dev to provide bindings through Miniflare.
     cloudflare: { deployConfig: true },

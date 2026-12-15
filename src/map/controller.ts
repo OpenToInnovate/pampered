@@ -31,6 +31,13 @@ import type {
 import { sepiaise } from "./sepia";
 import { svgToImage } from "./raster";
 import { addTubeLayers, type TubeData } from "./tube";
+import {
+  addRouteLayers,
+  updateRouteLayers,
+  updateUserLocationLayer,
+  type RouteMapState,
+  type UserLocationState,
+} from "./route-layer";
 
 // Liberty, not positron: liberty carries the OpenMapTiles `poi` layer, which is
 // where railway stations live. Positron has no POIs at all, so on it a station
@@ -66,6 +73,9 @@ export interface ControllerEvents {
   onSelect: (id: string | null) => void;
   onFailed: (reason: string) => void;
   onReady: () => void;
+  onPickPoint?: (coords: LonLat) => void;
+  onSelectAltRoute?: (index: number) => void;
+  onUserDrag?: () => void;
 }
 
 type Maplibre = typeof import("maplibre-gl");
@@ -124,6 +134,12 @@ export interface MapHandle {
   setActiveSelections: (ids: readonly string[]) => void;
   setSelected: (id: string | null) => void;
   setTube: (data: TubeData) => void;
+  setRoute: (
+    state: RouteMapState | null,
+    fit?: { padding: { top: number; bottom: number; left: number; right: number } },
+  ) => void;
+  setUserLocation: (loc: UserLocationState | null, follow?: boolean) => void;
+  setPickPointMode: (active: boolean) => void;
   flyToCamera: (camera: Camera, opts?: { duration?: number }) => void;
   getCamera: () => Camera | null;
   getBbox: () => Bbox | null;
@@ -205,6 +221,7 @@ export async function createMap(
   let allFeatures: PinFeature[] = [];
   let activeIds: readonly string[] = styles.map((s) => s.id);
   let selectedId: string | null = null;
+  let pickPointActive = false;
 
   const applyFeatures = () => {
     if (destroyed) return;
@@ -239,18 +256,24 @@ export async function createMap(
     if (!styleReady && !src) events.onFailed("style failed");
   });
 
+  map.on("dragstart", () => {
+    if (!destroyed) events.onUserDrag?.();
+  });
+
   map.on("moveend", () => {
     if (destroyed) return;
     events.onMoveEnd(bboxOf(map), cameraOf(map));
   });
 
   map.on("click", "pampered-pins", (e) => {
+    if (pickPointActive) return;
     const feature = e.features?.[0];
     const id = feature?.properties?.["id"];
     events.onSelect(typeof id === "string" ? id : null);
   });
 
   map.on("click", "pampered-clusters", async (e) => {
+    if (pickPointActive) return;
     const features = map.queryRenderedFeatures(e.point, { layers: ["pampered-clusters"] });
     const clusterId = features[0]?.properties?.["cluster_id"];
     const source = map.getSource(CLUSTER_SOURCE_ID) as
@@ -266,18 +289,36 @@ export async function createMap(
     }
   });
 
-  // Tapping empty map dismisses the selection. The mini-card is Solid-rendered,
-  // not a MapLibre popup, so there is nothing else to close.
+  map.on("click", "pampered-route-alt-line", (e) => {
+    if (pickPointActive) return;
+    const index = e.features?.[0]?.properties?.["index"];
+    if (typeof index === "number") events.onSelectAltRoute?.(index);
+  });
+
+  // Tapping empty map dismisses the selection — or picks a start point when
+  // pick-on-map mode is active.
   map.on("click", (e) => {
-    const hits = map.queryRenderedFeatures(e.point, { layers: ["pampered-pins", "pampered-clusters"] });
+    if (pickPointActive) {
+      events.onPickPoint?.([e.lngLat.lng, e.lngLat.lat]);
+      return;
+    }
+    const hits = map.queryRenderedFeatures(e.point, {
+      layers: ["pampered-pins", "pampered-clusters", "pampered-route-alt-line"],
+    });
     if (!hits.length) events.onSelect(null);
   });
 
   map.on("mouseenter", "pampered-pins", () => {
-    map.getCanvas().style.cursor = "pointer";
+    if (!pickPointActive) map.getCanvas().style.cursor = "pointer";
   });
   map.on("mouseleave", "pampered-pins", () => {
-    map.getCanvas().style.cursor = "";
+    map.getCanvas().style.cursor = pickPointActive ? "crosshair" : "";
+  });
+  map.on("mouseenter", "pampered-route-alt-line", () => {
+    if (!pickPointActive) map.getCanvas().style.cursor = "pointer";
+  });
+  map.on("mouseleave", "pampered-route-alt-line", () => {
+    map.getCanvas().style.cursor = pickPointActive ? "crosshair" : "";
   });
 
   const loaded = await new Promise<boolean>((resolve) => {
@@ -314,6 +355,8 @@ export async function createMap(
           if (before) map.addLayer(layer, before);
           else map.addLayer(layer);
         };
+
+        addRouteLayers(map, before);
 
         add({
           id: "pampered-clusters",
@@ -436,12 +479,41 @@ export async function createMap(
     },
     setTube: (data) => {
       if (destroyed) return;
-      // Landmarks, not venues: added above the basemap's labels but below our
-      // pins, so a roundel never hides the place the reader actually wants.
-      // The await inside can outlive the map if the page is torn down while
-      // the roundel images render, and a rejected promise nobody handles only
-      // writes console noise on a page that is already gone.
       void addTubeLayers(map, data).catch(() => undefined);
+    },
+    setRoute: (state, fit) => {
+      if (destroyed) return;
+      updateRouteLayers(map, state);
+      if (state && fit && state.routes.length) {
+        const active = state.routes[state.activeIndex] ?? state.routes[0]!;
+        const [minLon, minLat, maxLon, maxLat] = active.bbox;
+        map.fitBounds(
+          [
+            [minLon, minLat],
+            [maxLon, maxLat],
+          ],
+          {
+            padding: fit.padding,
+            maxZoom: 16.5,
+            duration: reducedMotion ? 0 : 600,
+          },
+        );
+      }
+    },
+    setUserLocation: (loc, follow) => {
+      if (destroyed) return;
+      updateUserLocationLayer(map, loc);
+      if (loc && follow) {
+        map.easeTo({
+          center: loc.coords,
+          zoom: Math.max(map.getZoom(), 16),
+          duration: reducedMotion ? 0 : 500,
+        });
+      }
+    },
+    setPickPointMode: (active) => {
+      pickPointActive = active;
+      if (!destroyed) map.getCanvas().style.cursor = active ? "crosshair" : "";
     },
     flyToCamera: (camera, opts) => {
       if (destroyed) return;

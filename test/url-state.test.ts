@@ -63,6 +63,21 @@ describe("parseView", () => {
     const v2 = parseView("?at=-0.12,51.5,14", IDS);
     expect(v2.openNow).toBe(false);
   });
+
+  it("reads and round-trips source, policy, and directions params", () => {
+    const v = parseView("?src=overture,fhrs,bogus&policy=inside&to=osm:node/1&from=-0.1,51.5&mode=cycle", IDS);
+    expect(v.src).toEqual(["overture", "fhrs"]);
+    expect(v.policy).toBe("inside");
+    expect(v.to).toBe("osm:node/1");
+    expect(v.from).toEqual([-0.1, 51.5]);
+    expect(v.mode).toBe("cycle");
+
+    const back = parseView(serialiseView(v).slice(1), IDS);
+    expect(back.src).toEqual(["overture", "fhrs"]);
+    expect(back.policy).toBe("inside");
+    expect(back.to).toBe("osm:node/1");
+    expect(back.mode).toBe("cycle");
+  });
 });
 
 describe("serialiseView", () => {

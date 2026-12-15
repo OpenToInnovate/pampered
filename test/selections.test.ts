@@ -16,11 +16,14 @@ import {
 
 describe("selections", () => {
   it("loads every selection from the YAML", () => {
-    expect(selections.length).toBeGreaterThanOrEqual(7);
+    expect(selections.length).toBeGreaterThanOrEqual(10);
     const ids = selections.map((s) => s.id);
     expect(ids).toContain("food-drink");
     expect(ids).toContain("vet");
     expect(ids).toContain("dog-hotels");
+    expect(ids).toContain("walks-parks");
+    expect(ids).toContain("dog-stays");
+    expect(ids).toContain("dog-bins");
     expect(ids).not.toContain("restaurants");
     expect(ids).not.toContain("pubs");
     expect(ids).not.toContain("bars");

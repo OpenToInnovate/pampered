@@ -1,37 +1,53 @@
 /**
- * The search overlay. A phone's keyboard belongs to a full screen, not to a
- * box floating over a map: the map is the product, and a search that covers it
- * is a search that has to end before the map can be used.
- *
- * Opened from the header pill, it gives
- * the thumb three things in one place: the input, every selection as a tappable
- * tile (the same yaml the chips read — adding a selection adds a tile), and the
- * city jump. Tapping a tile filters and closes, so the map answers immediately.
+ * The full-screen search overlay for mobile. Syncs with active query, shows
+ * instant matching venues as you type, all category tiles, and every source.
  */
-import { createEffect, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import FurryPaw from "~/components/FurryPaw";
 import { SelectionIcon } from "~/map/icons";
 import { regions } from "~/content/selections";
 import type { ChipSelection } from "~/components/SelectionChips";
+import type { PlaceRecord } from "~/lib/search";
+import { SOURCE_CATALOG } from "~/lib/sources";
 
 export default function SearchOverlay(props: {
   open: boolean;
+  query: string;
   chips: ChipSelection[];
+  places: PlaceRecord[];
+  activeSources: readonly string[];
+  sourceCounts: Record<string, number>;
   near: boolean;
   locating: boolean;
   onClose: () => void;
   onToggle: (id: string) => void;
+  onToggleSource: (id: string) => void;
   onSearch: (q: string) => void;
+  onSelectPlace: (id: string) => void;
   onNear: () => void;
 }) {
   let input: HTMLInputElement | undefined;
-  let text = "";
+  const [text, setText] = createSignal(props.query);
 
   createEffect(() => {
     if (props.open) {
-      // Focus after the overlay is in the tree, or the keyboard never opens.
+      setText(props.query);
       requestAnimationFrame(() => input?.focus());
     }
+  });
+
+  const instantMatches = createMemo(() => {
+    const q = text().trim().toLowerCase();
+    if (q.length < 2) return [];
+    const out: PlaceRecord[] = [];
+    for (const p of props.places) {
+      const hay = `${p.name ?? ""} ${p.city ?? ""} ${p.street ?? ""} ${p.postcode ?? ""}`.toLowerCase();
+      if (hay.includes(q)) {
+        out.push(p);
+        if (out.length >= 5) break;
+      }
+    }
+    return out;
   });
 
   const jump = (id: string) => {
@@ -53,7 +69,7 @@ export default function SearchOverlay(props: {
           role="search"
           onSubmit={(e) => {
             e.preventDefault();
-            props.onSearch(text.trim());
+            props.onSearch(text().trim());
             props.onClose();
           }}
         >
@@ -73,19 +89,58 @@ export default function SearchOverlay(props: {
             id="overlay-search-input"
             type="search"
             autocomplete="off"
-            placeholder="Search pubs, cafés, parks…"
-            value={text}
-            onInput={(e) => (text = e.currentTarget.value)}
+            placeholder="Search pubs, cafés, parks, vets…"
+            value={text()}
+            onInput={(e) => setText(e.currentTarget.value)}
           />
+          <Show when={text()}>
+            <button
+              type="button"
+              class="btn btn-quiet btn-icon"
+              aria-label="Clear search text"
+              onClick={() => {
+                setText("");
+                props.onSearch("");
+                input?.focus();
+              }}
+            >
+              ×
+            </button>
+          </Show>
           <button type="submit" class="btn btn-primary">
             Search
           </button>
         </form>
 
         <div class="overlay-scroll">
+          <Show when={instantMatches().length > 0}>
+            <h2 class="overlay-title">Quick matches</h2>
+            <ul class="overlay-matches">
+              <For each={instantMatches()}>
+                {(m) => (
+                  <li>
+                    <button
+                      type="button"
+                      class="overlay-match-btn"
+                      onClick={() => {
+                        props.onSelectPlace(m.id);
+                        props.onClose();
+                      }}
+                    >
+                      <strong>{m.name ?? "Place"}</strong>
+                      <span class="tiny muted">
+                        {[m.street, m.city, m.postcode].filter(Boolean).join(", ")}
+                      </span>
+                    </button>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
+
           <h2 class="overlay-title">
             <FurryPaw size={16} class="drawer-paw" />
-            Browse
+            Categories
           </h2>
           <div class="overlay-grid" role="group" aria-label="Show on the map">
             <For each={props.chips}>
@@ -108,6 +163,33 @@ export default function SearchOverlay(props: {
                   </Show>
                 </button>
               )}
+            </For>
+          </div>
+
+          <h2 class="overlay-title">Filter by data source</h2>
+          <div class="overlay-cities">
+            <For each={SOURCE_CATALOG}>
+              {(src) => {
+                const active = () => props.activeSources.includes(src.id);
+                const count = () => props.sourceCounts[src.id];
+                return (
+                  <button
+                    type="button"
+                    class="chip"
+                    classList={{ "chip-active": active() }}
+                    aria-pressed={active()}
+                    onClick={() => {
+                      props.onToggleSource(src.id);
+                      props.onClose();
+                    }}
+                  >
+                    <span>{src.short}</span>
+                    <Show when={count() != null}>
+                      <span class="chip-count">{count()}</span>
+                    </Show>
+                  </button>
+                );
+              }}
             </For>
           </div>
 
@@ -137,7 +219,7 @@ export default function SearchOverlay(props: {
             </For>
           </div>
           <p class="tiny muted overlay-note">
-            A report is not a check: new places are verified before they are published.
+            Every source is inspectable and linked directly on each place card.
           </p>
         </div>
       </div>

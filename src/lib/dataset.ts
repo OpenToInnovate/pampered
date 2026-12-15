@@ -30,10 +30,6 @@ const IS_SSR = import.meta.env.SSR;
 const memory = new Map<string, PlaceRecord[]>();
 const inflight = new Map<string, Promise<PlaceRecord[]>>();
 
-/** What the server already rendered, read back off the page. */
-const SEED_ID = "pampered-seed";
-let seedCache: PlaceRecord[] | null | undefined;
-
 const [manifest, setManifest] = createSignal<Manifest | null>(null);
 
 export function datasetManifest(): Manifest | null {
@@ -129,68 +125,6 @@ export function settleSelectionLoads(
   return mergeRecords(batches);
 }
 
-/**
- * The dataset the server already rendered, read synchronously off the page.
- *
- * Without this the server draws a list from the files on disk and the browser
- * draws nothing until its own fetch lands, and reconciling those two shapes
- * during hydration throws "Cannot read properties of null (reading
- * 'nextSibling')" and drops the page into the error boundary. Reading the
- * server's own answer back means both sides of hydration agree, and it saves
- * the browser downloading the same bytes twice.
- *
- * Returns null on the server, and null in the browser when there is no seed —
- * which is every page that was not pre-rendered.
- */
-export function seedFromDocument(): PlaceRecord[] | null {
-  if (seedCache !== undefined) return seedCache;
-  seedCache = null;
-  if (typeof document === "undefined") return null;
-  const el = document.getElementById(SEED_ID);
-  const text = el?.textContent;
-  if (!text) return null;
-  try {
-    const parsed = JSON.parse(text) as { places?: PlaceRecord[] };
-    const places = Array.isArray(parsed.places) ? parsed.places : [];
-    if (!places.length) return null;
-    seedCache = places;
-    for (const rec of places) {
-      for (const id of rec.selections ?? []) {
-        const bucket = memory.get(id);
-        if (bucket) {
-          if (!bucket.some((p) => p.id === rec.id)) bucket.push(rec);
-        } else {
-          memory.set(id, [rec]);
-        }
-      }
-    }
-    return places;
-  } catch {
-    // A malformed seed is no worse than no seed: the client falls back to
-    // fetching, which is the path that always works.
-    return null;
-  }
-}
-
-/** The id the server writes its seed under. Shared so the two cannot drift. */
-export const SEED_ELEMENT_ID = SEED_ID;
-
-/**
- * The seed, as a script body safe to inline.
- *
- * `</script>` inside a string ends the element no matter how it is quoted, and
- * venue names come from OpenStreetMap. One pass that cannot appear in the data
- * is enough.
- */
-export function serialiseSeed(selections: readonly string[], places: readonly PlaceRecord[]): string {
-  return JSON.stringify({ selections, places }).replace(/</g, "\\u003c");
-}
-
-/** Already in memory, without triggering a fetch. */
-export function peekSelection(id: string): PlaceRecord[] | undefined {
-  return memory.get(id);
-}
-
 export function isLoaded(id: string): boolean {
   return memory.has(id);
 }
@@ -199,10 +133,11 @@ export function isLoaded(id: string): boolean {
 
 async function loadJson(path: string): Promise<unknown> {
   if (IS_SSR) {
-    const server = await import("./dataset.server");
-    return path.endsWith("/manifest.json")
-      ? server.readManifest()
-      : server.readSelection(path.slice(path.lastIndexOf("/") + 1).replace(".json", ""));
+    if (path.endsWith("/manifest.json")) {
+      const server = await import("./dataset.server");
+      return server.readManifest();
+    }
+    return { places: [] };
   }
   const res = await fetch(path, { cache: "force-cache" });
   if (!res.ok) throw new Error(`${path} responded ${res.status}`);

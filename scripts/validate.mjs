@@ -112,6 +112,20 @@ function checkOsmSpec(where, spec, index) {
         }
       }
     }
+    if (branch.exclude != null) {
+      if (typeof branch.exclude !== "object") {
+        fail(at, "exclude must be a mapping");
+      } else {
+        for (const [key, values] of Object.entries(branch.exclude)) {
+          if (!key || typeof key !== "string") fail(at, "exclude keys must be non-empty strings");
+          const list = Array.isArray(values) ? values : [values];
+          if (!list.length) fail(at, `exclude ${key} has no values`);
+          for (const v of list) {
+            if (typeof v !== "string" || !v.length) fail(at, `exclude ${key} has an empty value`);
+          }
+        }
+      }
+    }
   });
 }
 

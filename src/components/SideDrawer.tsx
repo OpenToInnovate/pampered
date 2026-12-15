@@ -12,6 +12,7 @@
  * mini-card gets a map worth looking at. Opening it again while a place is
  * selected is allowed — the close-on-select only fires on the transition.
  */
+import { A } from "@solidjs/router";
 import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import FurryPaw from "~/components/FurryPaw";
@@ -28,6 +29,8 @@ export default function SideDrawer(props: {
   filters?: JSX.Element;
   /** Open-now / sort / share. Hidden on desktop, where the overlay owns them. */
   toolbar?: JSX.Element;
+  /** Source filter chips inside the drawer. */
+  sourceFilters?: JSX.Element;
   /** "Which vet are you with?" Shown on both layouts: it is a preference, not a filter. */
   vetPicker?: JSX.Element;
   /** True when a place card opened; the drawer gets out of the map's way. */
@@ -194,10 +197,18 @@ export default function SideDrawer(props: {
         <Show when={props.toolbar}>
           <div class="drawer-tools">{props.toolbar}</div>
         </Show>
+        <Show when={props.sourceFilters}>
+          <div class="drawer-sources">{props.sourceFilters}</div>
+        </Show>
         <Show when={props.vetPicker}>
           <div class="drawer-vet">{props.vetPicker}</div>
         </Show>
-        <div class="drawer-body">{props.children}</div>
+        <div class="drawer-body">
+          {props.children}
+          <p class="tiny muted drawer-sources-foot">
+            <A href="/about#sources">All data sources & licences →</A>
+          </p>
+        </div>
       </aside>
     </>
   );

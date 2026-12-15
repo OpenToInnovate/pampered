@@ -70,12 +70,18 @@ export function primarySelectionId(ids: readonly string[] | null | undefined): s
 export function matchesOsm(spec: OsmQuerySpec, tags: Record<string, string | undefined>): boolean {
   const branches = spec.any ?? (spec.tags ? [{ tags: spec.tags }] : []);
   if (!branches.length) return false;
-  return branches.some((branch) =>
-    Object.entries(branch.tags).every(([key, values]) => {
+  return branches.some((branch) => {
+    const okTags = Object.entries(branch.tags).every(([key, values]) => {
       const actual = tags[key];
       return actual != null && values.includes(actual);
-    }),
-  );
+    });
+    if (!okTags) return false;
+    if (!branch.exclude) return true;
+    return Object.entries(branch.exclude).every(([key, values]) => {
+      const actual = tags[key];
+      return actual == null || !values.includes(actual);
+    });
+  });
 }
 
 /** Whether a selection can ever come from OpenStreetMap, as opposed to being curated-only. */

@@ -107,8 +107,13 @@ export function overpassQueryFor(selection, bbox, timeoutSec = 180) {
       if (list.length === 1) return `["${key}"="${escapeQ(list[0])}"]`;
       return `["${key}"~"^(${[...list].map(escapeRegex).join("|")})$"]`;
     });
+    const excludes = Object.entries(branch.exclude ?? {}).map(([key, values]) => {
+      const list = Array.isArray(values) ? values : [values];
+      if (list.length === 1) return `["${key}"!="${escapeQ(list[0])}"]`;
+      return `["${key}"!~"^(${[...list].map(escapeRegex).join("|")})$"]`;
+    });
     // nwr = node, way, relation. Overpass has no better word for all three.
-    return `  nwr${clauses.join("")}(${south},${west},${north},${east});`;
+    return `  nwr${clauses.join("")}${excludes.join("")}(${south},${west},${north},${east});`;
   });
 
   return `[out:json][timeout:${timeoutSec}];\n(\n${lines.join("\n")}\n);\nout meta center qt;`;

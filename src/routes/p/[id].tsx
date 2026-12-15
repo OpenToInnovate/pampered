@@ -1,34 +1,45 @@
 /**
  * The venue page.
  *
- * Served from the build-time dataset, never from a database. Curated and
- * verified places are pre-rendered to static HTML by the build, so they are a
- * cached file with no Worker request at all; everything else is server-rendered
- * from `data/published.json`, which is bundled into the Worker. Either way the
- * HTML arrives complete, which is what makes these pages worth indexing.
+ * Served from sharded static JSON (`public/data/p/<shard>.json`), never from
+ * a database or a monolithic Worker bundle. Curated and verified places are
+ * pre-rendered to static HTML; everything else is server-rendered via a single
+ * Workers Assets shard lookup.
  */
 import { Meta, Title } from "@solidjs/meta";
-import { A, createAsync, query, useLocation, useParams } from "@solidjs/router";
-import { createSignal, Match, Show, Switch } from "solid-js";
+import { A, useLocation, useParams } from "@solidjs/router";
+import { createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import FurryPaw from "~/components/FurryPaw";
 import Stars from "~/components/Stars";
 import ReportSheet from "~/components/ReportSheet";
 import { SourceBadge } from "~/components/PlaceCard";
 import { dogPolicyLabel, dogPolicyTone, selection } from "~/content/selections";
 import { formatAddress, formatCheckedDate, joinList, openState } from "~/lib/format";
+import { placeShard } from "~/lib/place-shard";
 import type { PlaceRecord } from "~/lib/search";
+import { sourceLabel, sourceLinksFor } from "~/lib/sources";
 
-/**
- * Reads the bundled dataset. Not a server function and not a query: the file is
- * a build artefact inside the Worker, so this costs a Map lookup and no
- * database row.
- */
-const findPlace = query(async (id: string): Promise<PlaceRecord | null> => {
-  const data = (await import("../../../data/published.json")).default as {
-    places: PlaceRecord[];
-  };
-  return data.places.find((p) => p.id === id) ?? null;
-}, "place-static");
+const clientShardCache = new Map<string, Record<string, PlaceRecord>>();
+
+async function loadPlace(id: string): Promise<PlaceRecord | null> {
+  if (!id) return null;
+  const shard = placeShard(id);
+  if (import.meta.env.SSR) {
+    const server = await import("~/lib/place.server");
+    return server.findPlaceInShard(id, shard);
+  }
+  const cached = clientShardCache.get(shard);
+  if (cached) return cached[id] ?? null;
+  const res = await fetch(`/data/p/${shard}.json`, { cache: "force-cache" });
+  if (!res.ok) return null;
+  const bucket = (await res.json()) as Record<string, PlaceRecord>;
+  if (clientShardCache.size >= 8) {
+    const first = clientShardCache.keys().next().value;
+    if (first !== undefined) clientShardCache.delete(first);
+  }
+  clientShardCache.set(shard, bucket);
+  return bucket[id] ?? null;
+}
 
 function toneClass(tone: string): string {
   return tone === "good"
@@ -40,12 +51,21 @@ function toneClass(tone: string): string {
         : "pill-unknown";
 }
 
+function yesLabel(v: string | undefined): string | null {
+  if (!v) return null;
+  if (v === "yes") return "Yes";
+  if (v === "no") return "No";
+  if (v === "limited") return "Limited";
+  return v.replace(/_/g, " ");
+}
+
 export default function PlacePage() {
   const params = useParams();
   const location = useLocation();
-  const place = createAsync(() => findPlace(decodeURIComponent(params["id"] ?? "")));
+  const [place] = createResource(() => decodeURIComponent(params["id"] ?? ""), loadPlace);
   const [reporting, setReporting] = createSignal(false);
   const [photoBroken, setPhotoBroken] = createSignal(false);
+  const [copied, setCopied] = createSignal(false);
 
   const backHref = () => `/${location.search}`;
   const displayName = () => {
@@ -54,6 +74,25 @@ export default function PlacePage() {
     if (p.name) return p.name;
     const primary = p.primary ?? p.selections[0];
     return selection(primary ?? "")?.short ?? selection(primary ?? "")?.label ?? "Place";
+  };
+
+  const sharePlace = async (name: string) => {
+    const url = window.location.href;
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({ title: `${name} — Pampered`, url });
+        return;
+      } catch {
+        /* user cancelled or fallback */
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      window.prompt("Copy this link:", url);
+    }
   };
 
   return (
@@ -81,6 +120,32 @@ export default function PlacePage() {
               p()
                 .selections.map((id) => selection(id)?.short)
                 .filter(Boolean) as string[];
+            const primarySel = () => p().primary ?? p().selections[0] ?? "food-drink";
+            const directionsHref = () =>
+              `/?to=${encodeURIComponent(p().id)}&sel=${encodeURIComponent(primarySel())}&at=${p().lon.toFixed(5)},${p().lat.toFixed(5)},15&mode=walk`;
+            const sourceLinks = () => sourceLinksFor(p());
+            const highlights = () => {
+              const items: { label: string; tone?: "good" | "warn" | "unknown"; href?: string }[] = [];
+              if (p().dogWater === "yes") items.push({ label: "Water bowl", tone: "good" });
+              if (p().dogTreats === "yes") items.push({ label: "Dog treats", tone: "good" });
+              if (p().dogMenu === "yes") items.push({ label: "Dog menu", tone: "good" });
+              if (p().outdoorSeating === "yes") items.push({ label: "Outdoor seating", tone: "good" });
+              if (p().fenced === "yes") items.push({ label: "Fenced", tone: "good" });
+              if (p().lit === "yes") items.push({ label: "Lit at night" });
+              if (p().wheelchair === "yes") items.push({ label: "Step-free access", tone: "good" });
+              if (p().emergency === "yes") items.push({ label: "24h emergency", tone: "warn" });
+              if (p().internetAccess && p().internetAccess !== "no") items.push({ label: "Wi-Fi" });
+              if (p().dietVegan === "yes" || p().dietVegan === "only") items.push({ label: "Vegan options" });
+              if (p().fhrsId && p().fhrsRating) {
+                items.push({
+                  label: `Hygiene ${p().fhrsRating}/5`,
+                  tone: Number(p().fhrsRating) >= 4 ? "good" : "unknown",
+                  href: `https://ratings.food.gov.uk/business/${encodeURIComponent(p().fhrsId!)}`,
+                });
+              }
+              return items;
+            };
+
             return (
               <>
                 <Title>{`${displayName()} — Pampered`}</Title>
@@ -106,7 +171,59 @@ export default function PlacePage() {
                       {formatAddress({ street: p().street, city: p().city, postcode: p().postcode })}
                     </p>
                   )}
+
+                  <div class="row place-actions">
+                    <A href={directionsHref()} class="btn btn-primary">
+                      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="3 11 22 2 13 21 11 13 3 11" />
+                      </svg>
+                      Directions
+                    </A>
+                    <Show when={p().phone}>
+                      <a href={`tel:${(p().phone ?? "").replace(/\s+/g, "")}`} class="btn">
+                        Call
+                      </a>
+                    </Show>
+                    <Show when={p().website}>
+                      <a href={p().website} class="btn" rel="noopener noreferrer" target="_blank">
+                        Website ↗
+                      </a>
+                    </Show>
+                    <button type="button" class="btn" onClick={() => sharePlace(displayName())}>
+                      {copied() ? "Link copied" : "Share"}
+                    </button>
+                  </div>
                 </header>
+
+                <Show when={highlights().length > 0}>
+                  <section aria-label="Highlights">
+                    <div class="row place-card-pills place-highlights">
+                      <For each={highlights()}>
+                        {(h) => (
+                          <Show
+                            when={h.href}
+                            fallback={
+                              <span class={`pill ${h.tone === "good" ? "pill-good" : h.tone === "warn" ? "pill-warn" : "pill-unknown"}`}>
+                                {h.label}
+                              </span>
+                            }
+                          >
+                            {(href) => (
+                              <a
+                                href={href()}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class={`pill pill-link ${h.tone === "good" ? "pill-good" : "pill-unknown"}`}
+                              >
+                                {h.label} ↗
+                              </a>
+                            )}
+                          </Show>
+                        )}
+                      </For>
+                    </div>
+                  </section>
+                </Show>
 
                 {p().image && !photoBroken() && (
                   <figure class="place-photo">
@@ -162,7 +279,7 @@ export default function PlacePage() {
                       <>
                         <dt>Website</dt>
                         <dd>
-                          <a href={p().website} rel="noopener" target="_blank">
+                          <a href={p().website} rel="noopener noreferrer" target="_blank">
                             {(p().website ?? "").replace(/^https?:\/\//, "").replace(/\/$/, "")}
                           </a>
                         </dd>
@@ -186,7 +303,67 @@ export default function PlacePage() {
                     {p().cuisine && (
                       <>
                         <dt>Food</dt>
-                        <dd>{p().cuisine}</dd>
+                        <dd>{p().cuisine?.replace(/;/g, ", ")}</dd>
+                      </>
+                    )}
+                    {p().outdoorSeating && (
+                      <>
+                        <dt>Outside seating</dt>
+                        <dd>{yesLabel(p().outdoorSeating)}</dd>
+                      </>
+                    )}
+                    {p().indoorSeating && (
+                      <>
+                        <dt>Indoor seating</dt>
+                        <dd>{yesLabel(p().indoorSeating)}</dd>
+                      </>
+                    )}
+                    {p().wheelchair && (
+                      <>
+                        <dt>Step-free</dt>
+                        <dd>{yesLabel(p().wheelchair)}</dd>
+                      </>
+                    )}
+                    {p().fenced && (
+                      <>
+                        <dt>Fenced</dt>
+                        <dd>{yesLabel(p().fenced)}</dd>
+                      </>
+                    )}
+                    {p().surface && (
+                      <>
+                        <dt>Surface</dt>
+                        <dd>{p().surface?.replace(/_/g, " ")}</dd>
+                      </>
+                    )}
+                    {p().lit && (
+                      <>
+                        <dt>Lighting</dt>
+                        <dd>{yesLabel(p().lit)}</dd>
+                      </>
+                    )}
+                    {p().fee && (
+                      <>
+                        <dt>Fee</dt>
+                        <dd>{yesLabel(p().fee)}</dd>
+                      </>
+                    )}
+                    {p().designation && (
+                      <>
+                        <dt>Designation</dt>
+                        <dd>{p().designation}</dd>
+                      </>
+                    )}
+                    {p().areaHa != null && (
+                      <>
+                        <dt>Area</dt>
+                        <dd>{p().areaHa} hectares</dd>
+                      </>
+                    )}
+                    {p().brand && (
+                      <>
+                        <dt>Brand</dt>
+                        <dd>{p().brand}</dd>
                       </>
                     )}
                     {p().operator && (
@@ -198,7 +375,7 @@ export default function PlacePage() {
                     {p().toilets && (
                       <>
                         <dt>Toilets</dt>
-                        <dd>{p().toilets}</dd>
+                        <dd>{yesLabel(p().toilets)}</dd>
                       </>
                     )}
                     {p().email && (
@@ -209,56 +386,17 @@ export default function PlacePage() {
                         </dd>
                       </>
                     )}
-                    {p().facebook && (
+                    {p().fhrsId && (
                       <>
-                        <dt>Facebook</dt>
-                        <dd>
-                          <a href={p().facebook} rel="noopener noreferrer" target="_blank">
-                            {(p().facebook ?? "").replace(/^https?:\/\/(www\.)?facebook\.com\//i, "facebook.com/")}
-                          </a>
-                        </dd>
-                      </>
-                    )}
-                    {p().wikipedia && (
-                      <>
-                        <dt>Wikipedia</dt>
+                        <dt>Food hygiene</dt>
                         <dd>
                           <a
-                            href={`https://en.wikipedia.org/wiki/${encodeURIComponent(
-                              (p().wikipedia ?? "").replace(/^[a-z-]+:/i, "").replace(/ /g, "_"),
-                            )}`}
+                            href={`https://ratings.food.gov.uk/business/${encodeURIComponent(p().fhrsId!)}`}
                             rel="noopener noreferrer"
                             target="_blank"
                           >
-                            {(p().wikipedia ?? "").replace(/^[a-z-]+:/i, "")}
-                          </a>
-                        </dd>
-                      </>
-                    )}
-                    {p().wikidata && (
-                      <>
-                        <dt>Wikidata</dt>
-                        <dd>
-                          <a
-                            href={`https://www.wikidata.org/wiki/${encodeURIComponent(p().wikidata ?? "")}`}
-                            rel="noopener noreferrer"
-                            target="_blank"
-                          >
-                            {p().wikidata}
-                          </a>
-                        </dd>
-                      </>
-                    )}
-                    {p().mapillary && (
-                      <>
-                        <dt>Street view</dt>
-                        <dd>
-                          <a
-                            href={`https://www.mapillary.com/app/?pKey=${encodeURIComponent(p().mapillary ?? "")}`}
-                            rel="noopener noreferrer"
-                            target="_blank"
-                          >
-                            Photo on Mapillary
+                            {p().fhrsRating ? `Rating ${p().fhrsRating}/5` : `FHRS #${p().fhrsId}`}
+                            {p().fhrsDate ? ` (${formatCheckedDate(p().fhrsDate) ?? p().fhrsDate})` : ""} ↗
                           </a>
                         </dd>
                       </>
@@ -275,7 +413,7 @@ export default function PlacePage() {
                 <section aria-label="Improve this place">
                   <button type="button" class="btn report-open" onClick={() => setReporting(true)}>
                     <FurryPaw size={16} />
-                    Report a change
+                    Add a detail / report change
                   </button>
                   <p class="tiny muted">
                     Two minutes, no account. Reports reach OpenStreetMap volunteers and our
@@ -285,7 +423,7 @@ export default function PlacePage() {
 
                 {p().bookingUrl && (
                   <section aria-label="Booking">
-                    <a href={p().bookingUrl} class="btn btn-primary" rel="noopener" target="_blank">
+                    <a href={p().bookingUrl} class="btn btn-primary" rel="noopener noreferrer" target="_blank">
                       {p().bookingLabel ?? "Book"} ↗
                     </a>
                     <p class="tiny muted">
@@ -295,27 +433,53 @@ export default function PlacePage() {
                   </section>
                 )}
 
-                <footer class="tiny muted stack">
-                  <p>
-                    Source:{" "}
-                    {p().source === "osm"
-                      ? "OpenStreetMap"
-                      : p().source === "curated"
-                        ? "checked by us"
-                        : "reported, not yet checked"}
-                    . {p().provenance}
+                <section aria-label="Data sources" class="stack">
+                  <h2>Data sources</h2>
+                  <p class="tiny muted">
+                    Primary source: <strong>{sourceLabel(p().source)}</strong>. Every upstream record
+                    for this venue is linked directly below.
                   </p>
+                  <Show when={sourceLinks().length > 0}>
+                    <div class="source-link-grid">
+                      <For each={sourceLinks()}>
+                        {(link) => (
+                          <a
+                            href={link.href}
+                            rel="noopener noreferrer"
+                            target="_blank"
+                            class="source-link-card"
+                          >
+                            <span class="source-link-label">
+                              {link.label} ↗
+                            </span>
+                            <span class="tiny muted">
+                              {[link.sublabel, link.licence].filter(Boolean).join(" · ")}
+                            </span>
+                          </a>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                  <Show when={p().provenance}>
+                    <p class="tiny muted">Record: <code>{p().provenance}</code></p>
+                  </Show>
                   <Show when={p().source === "osm"}>
-                    <p>
+                    <p class="tiny muted">
                       Something wrong?{" "}
-                      <a href="https://www.openstreetmap.org/" rel="noopener">
-                        Correct it on OpenStreetMap
+                      <a
+                        href={
+                          sourceLinks().find((l) => l.id === "osm")?.href ??
+                          "https://www.openstreetmap.org/"
+                        }
+                        rel="noopener noreferrer"
+                        target="_blank"
+                      >
+                        Edit this venue on OpenStreetMap ↗
                       </a>{" "}
-                      and it will flow through on the next refresh — or{" "}
-                      <A href="/about">tell us</A> and we will check it by hand.
+                      and it will flow through on the next refresh.
                     </p>
                   </Show>
-                </footer>
+                </section>
               </>
             );
           }}

@@ -1,24 +1,24 @@
 /**
  * The card docked over the map when a pin or a list row is tapped.
- *
- * It is the same information as the list row, plus a Details link and a close
- * button, because the thing someone wants after tapping a pin is either "tell
- * me more" or "go away". Focus moves here on open and returns to the opener on
- * close; a mini-card that steals focus and never gives it back is a trap.
+ * Includes instant Directions CTA, key dog-friendly pills, distance/walk time,
+ * Call/Details/Report actions, and clickable source links.
  */
 import { A } from "@solidjs/router";
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import FurryPaw from "~/components/FurryPaw";
 import Stars from "~/components/Stars";
-import { dogPolicyLabel, dogPolicyTone, selection } from "~/content/selections";
-import { formatAddress } from "~/lib/format";
+import { colourOf, dogPolicyLabel, dogPolicyTone, selection } from "~/content/selections";
+import { formatAddress, formatDistance, formatWalkTime, openState } from "~/lib/format";
 import type { PlaceRecord as SlimPlace } from "~/lib/search";
+import { sourceLinksFor } from "~/lib/sources";
+import { SelectionIcon } from "~/map/icons";
 import { SourceBadge } from "./PlaceCard";
 
 export default function MiniCard(props: {
   place: SlimPlace;
   detailHref: string;
   onClose: () => void;
+  onDirections: (place: SlimPlace) => void;
   onReport?: () => void;
   returnFocusTo?: HTMLElement | null;
 }) {
@@ -30,19 +30,38 @@ export default function MiniCard(props: {
   onCleanup(() => props.returnFocusTo?.focus({ preventScroll: true }));
 
   const p = () => props.place;
-  // The same fallback the list uses: an unnamed pin is still a dog park, not a
-  // blank card with a "Place" label.
+  const primaryId = () => p().primary ?? p().selections[0] ?? "dog-parks";
+  const primarySel = () => selection(primaryId());
   const name = () => {
     const named = p().name;
     if (named) return named;
-    const primary = p().primary ?? p().selections[0];
-    return selection(primary ?? "")?.short ?? selection(primary ?? "")?.label ?? "Place";
+    return primarySel()?.short ?? primarySel()?.label ?? "Place";
+  };
+  const open = () => openState(p().openingHours);
+  const sources = () => sourceLinksFor(p()).slice(0, 3);
+  const quickAmenity = () => {
+    if (p().dogWater === "yes") return "Water bowl";
+    if (p().fenced === "yes") return "Fenced";
+    if (p().outdoorSeating === "yes") return "Outside seating";
+    if (p().wheelchair === "yes") return "Step-free";
+    return null;
   };
 
   return (
     <div ref={card} class="mini-card" role="dialog" aria-label={name()}>
       <div class="row mini-card-top">
-        {p().image && !photoBroken() && (
+        <Show
+          when={p().image && !photoBroken()}
+          fallback={
+            <span
+              class="mini-card-cat"
+              style={{ "--chip-colour": colourOf(primaryId()) }}
+              aria-hidden="true"
+            >
+              <SelectionIcon name={primarySel()?.icon ?? "paw"} size={18} />
+            </span>
+          }
+        >
           <img
             class="mini-card-thumb"
             src={p().image}
@@ -51,9 +70,21 @@ export default function MiniCard(props: {
             decoding="async"
             onError={() => setPhotoBroken(true)}
           />
-        )}
-        <strong class="mini-card-name">{name()}</strong>
-        <span class="spacer" />
+        </Show>
+        <div class="mini-card-title">
+          <strong class="mini-card-name">{name()}</strong>
+          <Show when={p().distance != null || primarySel()}>
+            <span class="tiny muted mini-card-sub">
+              {[
+                primarySel()?.short,
+                p().distance != null ? formatDistance(p().distance) : null,
+                p().distance != null ? formatWalkTime(p().distance) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </Show>
+        </div>
         <button
           ref={closeBtn}
           type="button"
@@ -66,11 +97,36 @@ export default function MiniCard(props: {
       </div>
       <div class="row mini-card-pills">
         <span
-          class={`pill ${dogPolicyTone(p().dogPolicy ?? "unknown") === "good" ? "pill-good" : dogPolicyTone(p().dogPolicy ?? "unknown") === "warn" ? "pill-warn" : "pill-bad"}`}
+          class={`pill ${
+            dogPolicyTone(p().dogPolicy ?? "unknown") === "good"
+              ? "pill-good"
+              : dogPolicyTone(p().dogPolicy ?? "unknown") === "warn"
+                ? "pill-warn"
+                : "pill-bad"
+          }`}
         >
           {dogPolicyLabel(p().dogPolicy)}
         </span>
-        {p().selections.includes("vet") && p().rating != null && <Stars value={p().rating!} basis={p().ratingBasis} />}
+        {open() && (
+          <span
+            class={`pill ${
+              open()!.tone === "good"
+                ? "pill-good"
+                : open()!.tone === "warn"
+                  ? "pill-warn"
+                  : "pill-bad"
+            }`}
+          >
+            {open()!.label}
+          </span>
+        )}
+        {p().fhrsRating && (
+          <span class="pill pill-good">FHRS {p().fhrsRating}/5</span>
+        )}
+        {quickAmenity() && <span class="pill pill-unknown">{quickAmenity()}</span>}
+        {p().selections.includes("vet") && p().rating != null && (
+          <Stars value={p().rating!} basis={p().ratingBasis} />
+        )}
         <SourceBadge source={p().source} verified={p().verified} />
       </div>
       {(p().street || p().city || p().postcode) && (
@@ -79,9 +135,24 @@ export default function MiniCard(props: {
         </p>
       )}
       <div class="row mini-card-actions">
-        <A href={props.detailHref} class="btn btn-primary">
+        <button
+          type="button"
+          class="btn btn-primary"
+          onClick={() => props.onDirections(p())}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="3 11 22 2 13 21 11 13 3 11" />
+          </svg>
+          Directions
+        </button>
+        <A href={props.detailHref} class="btn">
           Details
         </A>
+        {p().phone && (
+          <a href={`tel:${(p().phone ?? "").replace(/\s+/g, "")}`} class="btn">
+            Call
+          </a>
+        )}
         {props.onReport && (
           <button
             type="button"
@@ -93,12 +164,24 @@ export default function MiniCard(props: {
             Add a detail
           </button>
         )}
-        {p().website && (
-          <a href={p().website!} class="btn" rel="noopener" target="_blank">
+        {p().website && !p().phone && (
+          <a href={p().website!} class="btn" rel="noopener noreferrer" target="_blank">
             Website
           </a>
         )}
       </div>
+      <Show when={sources().length > 0}>
+        <div class="row mini-card-sources tiny muted">
+          <span>Sources:</span>
+          <For each={sources()}>
+            {(s) => (
+              <a href={s.href} rel="noopener noreferrer" target="_blank">
+                {s.label} ↗
+              </a>
+            )}
+          </For>
+        </div>
+      </Show>
     </div>
   );
 }

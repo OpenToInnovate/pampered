@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /route
+Disallow: /report
+Disallow: /_server
+Disallow: /*?*

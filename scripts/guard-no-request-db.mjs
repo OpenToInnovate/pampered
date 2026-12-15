@@ -18,11 +18,11 @@
  * So this checks both. It runs as part of `npm run build`, which means a
  * regression cannot reach production without failing here first.
  */
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { ROOT } from "./lib/content.mjs";
+import { ROOT, loadSelections } from "./lib/content.mjs";
 
 const CLIENT_DIR = join(ROOT, ".output", "public", "_build", "assets");
 const errors = [];
@@ -43,6 +43,7 @@ const FORBIDDEN = [
   // produce a real list. It must be dropped from the browser bundle.
   { needle: "node:fs", why: "the disk reader is server-only and must be tree-shaken" },
   { needle: "dataset.server", why: "the disk reader is server-only and must be tree-shaken" },
+  { needle: "place.server", why: "the shard reader is server-only and must be tree-shaken" },
 ];
 
 async function checkClientBundle() {
@@ -100,7 +101,8 @@ async function checkPublishedData() {
   // record or a selection added to the defaults changes what a first-time
   // visitor downloads before anything appears.
   const DEFAULT_GZIP_BUDGET_KB = 120;
-  const defaults = ["food-drink", "groomers", "pet-shops", "dog-parks", "water-bowls"];
+  const { selections } = await loadSelections();
+  const defaults = selections.filter((s) => s.default === true).map((s) => s.id);
   // Measure gzip, not raw: the budget is about bytes over the wire, and a raw
   // size divided by four was a proxy that stopped matching once one selection
   // grew and the others did not.
@@ -122,12 +124,48 @@ async function checkPublishedData() {
     );
   }
   if (!manifest.builtAt) fail("manifest.json has no builtAt — the footer count depends on it");
+
+  const shardDir = join(ROOT, "public", "data", "p");
+  let missingShards = 0;
+  for (let i = 0; i < 256; i++) {
+    const file = `${i.toString(16).padStart(2, "0")}.json`;
+    if (!existsSync(join(shardDir, file))) missingShards++;
+  }
+  if (missingShards > 0) {
+    fail(`${missingShards} venue shard file(s) missing under public/data/p/ — run \`npm run build:data\``);
+  } else {
+    notes.push("256 venue shard files present under public/data/p/");
+  }
 }
 
 async function checkPrerendered() {
-  // /about is static and URL-independent, so it must be a file on disk. The
-  // homepage deliberately is not: it renders from its query string, and a
-  // pre-rendered copy cannot match every variant of it. See vite.config.ts.
+  try {
+    const indexHtml = await readFile(join(ROOT, ".output", "public", "index.html"), "utf8");
+    const indexBytes = Buffer.byteLength(indexHtml, "utf8");
+    if (!indexHtml.includes("Pampered")) {
+      fail(".output/public/index.html does not look pre-rendered");
+    } else if (indexHtml.includes("pampered-seed")) {
+      fail(".output/public/index.html still contains inline pampered-seed payload");
+    } else if (indexBytes >= 100 * 1024) {
+      fail(`.output/public/index.html is ${(indexBytes / 1024).toFixed(1)} kB (must stay under 100 kB)`);
+    } else {
+      notes.push(`/ is pre-rendered to a static file (${(indexBytes / 1024).toFixed(1)} kB)`);
+    }
+  } catch {
+    fail("/ was not pre-rendered — enable nitro.prerender in vite.config.ts");
+  }
+
+  try {
+    const robots = await readFile(join(ROOT, ".output", "public", "robots.txt"), "utf8");
+    if (!robots.includes("User-agent:")) {
+      fail(".output/public/robots.txt is missing User-agent directive");
+    } else {
+      notes.push("/robots.txt is present as a static file");
+    }
+  } catch {
+    fail("public/robots.txt was not copied to .output/public/robots.txt");
+  }
+
   try {
     const html = await readFile(join(ROOT, ".output", "public", "about", "index.html"), "utf8");
     if (!html.includes("Pampered")) {
@@ -158,10 +196,49 @@ async function checkPrerendered() {
   }
 }
 
+async function walkSize(dir) {
+  const entries = await readdir(dir, { withFileTypes: true });
+  let total = 0;
+  const large = [];
+  for (const entry of entries) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const sub = await walkSize(full);
+      total += sub.total;
+      large.push(...sub.large);
+    } else if (entry.isFile()) {
+      const s = (await stat(full)).size;
+      total += s;
+      if (s > 1024 * 1024) large.push({ path: full, size: s });
+    }
+  }
+  return { total, large };
+}
+
+async function checkWorkerBundleSize() {
+  const serverDir = join(ROOT, ".output", "server");
+  try {
+    const { total, large } = await walkSize(serverDir);
+    if (large.length) {
+      for (const item of large) {
+        fail(`${item.path} is ${(item.size / (1024 * 1024)).toFixed(2)} MB (limit 1 MB; published.json must not be bundled)`);
+      }
+    }
+    if (total > 2 * 1024 * 1024) {
+      fail(`.output/server total size is ${(total / (1024 * 1024)).toFixed(2)} MB (limit 2 MB)`);
+    } else if (!large.length) {
+      notes.push(`Worker bundle .output/server is ${(total / 1024).toFixed(0)} kB (limit 2048 kB)`);
+    }
+  } catch {
+    fail("no .output/server directory found — did the build run?");
+  }
+}
+
 await checkClientBundle();
 await checkNoApiRoutes();
 await checkPublishedData();
 await checkPrerendered();
+await checkWorkerBundleSize();
 
 for (const note of notes) console.log(`  ok   ${note}`);
 if (errors.length) {

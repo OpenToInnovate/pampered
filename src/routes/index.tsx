@@ -1,23 +1,9 @@
 /**
- * The finder. One page: a map behind, a results drawer beside it, and a URL
- * holding it all.
+ * The finder. Full-bleed map, map-top category chips, right-side results drawer,
+ * clickable multi-source details, and built-in turn-by-turn directions.
  *
- * The data flow has no server in it:
- *
- *   selection chips -> loadSelections() -> records in memory
- *   map settles     -> bbox signal      -> searchPlaces() in the browser
- *       -> result -> MapView pins + result list
- *
- * Nothing here reads a database. That is not a micro-optimisation: an earlier
- * version asked D1 for every viewport and its footer asked D1 for two
- * full-table row counts on every page view, which exhausted the account's daily
- * D1 row-read quota and took korg-e.com/mir down with it. The quota is per
- * account, so a hobby directory could take down an unrelated site.
- *
- * The URL carries q, sel, place, near and the camera. The map owns the live
- * camera; the URL owns everything else. Pans update the URL debounced and
- * replaced (a history entry per pan would make Back useless); chips, search and
- * selection push (Back should undo those).
+ * Zero request-time database reads: all place filtering runs in the browser over
+ * static precomputed JSON files, and `/route` is a stateless routing proxy.
  */
 import { useLocation, useNavigate } from "@solidjs/router";
 import {
@@ -31,36 +17,46 @@ import {
   onMount,
   Show,
 } from "solid-js";
-import { NoHydration } from "solid-js/web";
+import DirectionsPanel from "~/components/DirectionsPanel";
 import MiniCard from "~/components/MiniCard";
+import NavigationHud from "~/components/NavigationHud";
 import PlaceCard, { EmptyList } from "~/components/PlaceCard";
 import ReportSheet from "~/components/ReportSheet";
 import SearchBar from "~/components/SearchBar";
 import SearchOverlay from "~/components/SearchOverlay";
 import SelectionChips from "~/components/SelectionChips";
+import type { ChipSelection } from "~/components/SelectionChips";
+import SideDrawer from "~/components/SideDrawer";
 import SponsorCard from "~/components/SponsorCard";
 import VetPicker, { createVetRegistry } from "~/components/VetPicker";
-import SideDrawer from "~/components/SideDrawer";
-import type { ChipSelection } from "~/components/SelectionChips";
 import { selections } from "~/content/selections";
 import { hydrateMyVet, myVet, providerById, setMyVet } from "~/content/vets";
-import { loadSelections, seedFromDocument, serialiseSeed, SEED_ELEMENT_ID } from "~/lib/dataset";
+import { loadSelections } from "~/lib/dataset";
 import type { Bbox, LonLat } from "~/lib/geo";
-import { searchPlaces } from "~/lib/search";
-import type { PlaceRecord } from "~/lib/search";
+import { findPitStopsAlongRoute, isOffRoute, projectOntoRoute } from "~/lib/navigation";
+import {
+  straightLineFallback,
+  type RouteOption,
+  type RouteResponse,
+  type RouteStep,
+  type TravelMode,
+} from "~/lib/routing";
+import { searchPlaces, type PlaceRecord, type PolicyFilter } from "~/lib/search";
+import { SOURCE_CATALOG } from "~/lib/sources";
 import {
   bboxForCamera,
   cameraForCommit,
+  FALLBACK_CENTRE,
+  FALLBACK_ZOOM,
   parseView,
   serialiseView,
   toggleSelection,
-  FALLBACK_CENTRE,
-  FALLBACK_ZOOM,
+  type ViewState,
 } from "~/lib/url-state";
-import type { ViewState } from "~/lib/url-state";
 import MapView from "~/map/MapView";
-import type { Camera, MapPlace, SelectionStyle } from "~/map/MapView";
+import type { Camera, MapPlace, RouteMapState, SelectionStyle, UserLocationState } from "~/map/MapView";
 import SvgFallback from "~/map/SvgFallback";
+import type { TubeData } from "~/map/tube";
 
 const KNOWN_IDS = new Set(selections.map((s) => s.id));
 const STYLES: SelectionStyle[] = selections.map((s) => ({ id: s.id, colour: s.colour, icon: s.icon }));
@@ -69,49 +65,54 @@ export default function Home() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [view, setView] = createSignal<ViewState>(parseView(location.search, KNOWN_IDS));
-  createEffect(() => setView(parseView(location.search, KNOWN_IDS)));
+  const [hydrated, setHydrated] = createSignal(false);
+  const [view, setView] = createSignal<ViewState>(parseView("", KNOWN_IDS));
+  createEffect(() => {
+    if (hydrated()) setView(parseView(location.search, KNOWN_IDS));
+  });
 
   const [bbox, setBbox] = createSignal<Bbox | null>(null);
   const [mapFailed, setMapFailed] = createSignal<string | null>(null);
   const [locating, setLocating] = createSignal(false);
-  /** Geolocation explains itself when it fails, instead of a button that does nothing. */
   const [locateError, setLocateError] = createSignal<string | null>(null);
+  const [tubeData, setTubeData] = createSignal<TubeData | null>(null);
 
   const commit = (v: ViewState, replace: boolean) => {
     navigate(`/${serialiseView(v)}`, { replace, scroll: false });
   };
 
-  // The map's live camera, kept outside reactivity. It changes on every pan frame,
-  // and only controls read it, so it must not trigger renders or refetches.
   let live: { centre: LonLat; zoom: number; bearing: number } | null = null;
-
-  // The timer outlives the page: a map settle just before a link is followed
-  // would otherwise fire its navigate after the route has changed and yank the
-  // reader back to the finder. Worse, the map's teardown can deliver one last
-  // moveend after unmount, scheduling a timer nobody is left to clear — so
-  // every commit path checks a flag that dies with the component.
   let camTimer: ReturnType<typeof setTimeout> | undefined;
   let alive = true;
   onCleanup(() => {
     alive = false;
     clearTimeout(camTimer);
   });
+
+  // Directions & live navigation state
+  const [navigating, setNavigating] = createSignal(false);
+  const [followUser, setFollowUser] = createSignal(true);
+  const [pickPointMode, setPickPointMode] = createSignal(false);
+  const [originLabel, setOriginLabel] = createSignal("My location");
+  const [userLoc, setUserLoc] = createSignal<UserLocationState | null>(null);
+  const [routes, setRoutes] = createSignal<RouteOption[]>([]);
+  const [activeRouteIndex, setActiveRouteIndex] = createSignal(0);
+  const [routeLoading, setRouteLoading] = createSignal(false);
+  const [routeError, setRouteError] = createSignal<string | null>(null);
+  const [routeAttribution, setRouteAttribution] = createSignal<string | null>(null);
+  const [recalculating, setRecalculating] = createSignal(false);
+  const [routeReqSeq, setRouteReqSeq] = createSignal(0);
+
   const commitCamera = () => {
+    if (navigating()) return;
     clearTimeout(camTimer);
-    // The view is read at fire time, not capture time: a chip tapped or a
-    // place chosen between the pan and this timer must survive the write.
     camTimer = setTimeout(() => {
-      if (alive) commit(cameraForCommit(view(), live), true);
+      if (alive && !navigating()) commit(cameraForCommit(view(), live), true);
     }, 700);
   };
 
-  /** The view as it is right now, with the map's live camera rather than the URL's. */
   const currentView = () => cameraForCommit(view(), live);
 
-  // The map's bounds, debounced so a fling across the city fetches once at the
-  // end instead of once per tile. 300ms is long enough to settle, short enough
-  // that the list never feels detached from the map.
   const [settledBbox, setSettledBbox] = createSignal<Bbox | null>(null);
   let bboxTimer: ReturnType<typeof setTimeout> | undefined;
   createEffect(
@@ -126,60 +127,36 @@ export default function Home() {
   );
   onCleanup(() => clearTimeout(bboxTimer));
 
-  // The dataset, fetched per selection and then held in memory for the life of
-  // the tab. Only the active selections are loaded, so a visitor who never taps
-  // A large selection never downloads the whole directory for a small one.
-  // Keyed on the joined string, not the array. A new array on every URL change
-  // (including every pan's debounced write) re-ran the fetch on each one.
   const activeSelections = createMemo<string[]>(
     () => [...view().sel].sort(),
     [],
     { equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]) },
   );
 
-  // The server reads the published files off disk and renders a full list. This
-  // is that same list, read back off the page, so both sides of hydration draw
-  // the same tree and the browser does not fetch what it was just sent.
-  const seeded = seedFromDocument();
-  const [records, { refetch }] = createResource(
-    activeSelections,
-    loadSelections,
-    seeded ? { initialValue: seeded } : {},
+  const fetchSelections = createMemo<string[] | false>(() =>
+    hydrated() ? activeSelections() : false,
   );
+  const [records, { refetch }] = createResource(fetchSelections, loadSelections);
 
-  /**
-   * Whether hydration has finished, and therefore whether it is safe for the
-   * page to change shape.
-   *
-   * Even seeded, a browser that cannot reach a data file ends up with nothing
-   * while the server had everything. Letting Solid reconcile a branch that
-   * appeared mid-hydration throws "Cannot read properties of null (reading
-   * 'nextSibling')" and drops the page into the error boundary — which is
-   * precisely the case the error message exists for. The gate is what makes the
-   * graceful path actually graceful.
-   */
-  const [hydrated, setHydrated] = createSignal(false);
   onMount(() => {
     setHydrated(true);
     hydrateMyVet();
   });
 
-  /** True only when we are past hydration and the data genuinely did not load. */
   const loadFailed = () => hydrated() && !!records.error;
 
-  // The whole search, recomputed on every settled camera change. Synchronous,
-  // so panning has no loading state and no request — the filter runs over data
-  // that is already here.
   const result = createMemo(() => {
     const v = view();
     const b = settledBbox() ?? bbox() ?? bboxForCamera(v.at ?? FALLBACK_CENTRE, v.zoom);
     return searchPlaces(records() ?? [], {
       bbox: b,
       selections: v.sel,
+      sources: v.src,
       q: v.q,
       near: v.near,
       radius: v.radius,
       openNow: v.openNow,
+      policy: v.policy,
       vetProvider: myVet(),
       order: v.order,
       limit: 200,
@@ -188,6 +165,7 @@ export default function Home() {
 
   const places = createMemo<PlaceRecord[]>(() => result().places);
   const counts = createMemo<Record<string, number>>(() => result().counts);
+  const sourceCounts = createMemo<Record<string, number>>(() => result().sourceCounts);
 
   const mapPlaces = createMemo<MapPlace[]>(() =>
     places().map((p) => ({
@@ -223,26 +201,27 @@ export default function Home() {
     }));
   });
 
-  // Selection: the row is already in memory, because the list it came from is.
-  // A shared link straight to a venue whose selection is switched off has
-  // nothing loaded, so the detail route server-renders it instead.
   const selectedId = createMemo(() => view().place);
   const selectedPlace = createMemo<PlaceRecord | null>(
     () => places().find((p) => p.id === selectedId()) ?? null,
   );
 
-  // The paw report sheet, opened from the mini-card. The place snapshot is
-  // taken on open, so closing the mini-card does not mutate a form in flight.
+  const directionsTarget = createMemo<PlaceRecord | null>(() => {
+    const toId = view().to;
+    if (!toId) return null;
+    return (records() ?? []).find((p) => p.id === toId) ?? null;
+  });
+
+  const directionsActive = createMemo(() => !!view().to && !!directionsTarget());
+
+  const originCoords = createMemo<LonLat | null>(() => {
+    return view().from ?? userLoc()?.coords ?? null;
+  });
+
   const [reportPlace, setReportPlace] = createSignal<PlaceRecord | null>(null);
-
-  // The results drawer is closed by default on a phone: the map is the page.
-  // The edge tab is the way in, and selecting a place closes it again.
   const [drawerOpen, setDrawerOpen] = createSignal(false);
-
-  // The search overlay. The header pill opens it; the header is mounted by App,
-  // two levels above this route, so it asks with an event — the same channel
-  // the city jump already uses.
   const [searchOpen, setSearchOpen] = createSignal(false);
+
   createEffect(() => {
     const handler = () => setSearchOpen(true);
     window.addEventListener("pampered:search", handler);
@@ -263,27 +242,37 @@ export default function Home() {
   };
 
   const onSelect = (id: string | null) => {
+    if (directionsActive()) return;
     commit({ ...currentView(), place: id }, false);
   };
 
-  // The registry is fetched only when a vet is stored or the picker is opened,
-  // so a first visit with no preference still makes no data request.
   const vetRegistry = createVetRegistry(() => !!myVet());
   const vetProvider = createMemo(() => providerById(vetRegistry.registry(), myVet()));
 
   const chooseVet = (id: string | null) => {
     setMyVet(id);
-    // Choosing a vet is only useful if the vet layer is on.
     if (id && !view().sel.includes("vet")) {
       commit({ ...currentView(), sel: toggleSelection(view().sel, "vet", KNOWN_IDS), place: null }, false);
     }
   };
 
   const onToggle = (id: string) => {
-    // Switching the last chip off is allowed — the map goes quiet and the list
-    // says why — but the URL keeps every id so toggling back restores exactly.
     const sel = toggleSelection(view().sel, id, KNOWN_IDS);
     commit({ ...currentView(), sel, place: null }, false);
+  };
+
+  const onToggleSource = (id: string) => {
+    const cur = view().src;
+    const next = cur.includes(id) ? cur.filter((s) => s !== id) : [...cur, id];
+    commit({ ...currentView(), src: next, place: null }, false);
+  };
+
+  const onClearSources = () => {
+    commit({ ...currentView(), src: [], place: null }, false);
+  };
+
+  const onTogglePolicy = (p: Exclude<PolicyFilter, null>) => {
+    commit({ ...currentView(), policy: view().policy === p ? null : p, place: null }, false);
   };
 
   const onSearch = (q: string) => {
@@ -303,9 +292,11 @@ export default function Home() {
     onCleanup(() => window.removeEventListener("pampered:jump", handler));
   });
 
-  const onNearMe = () => {
+  const locateOnce = (onLocated?: (coords: LonLat) => void) => {
     if (!("geolocation" in navigator)) {
-      setLocateError("This browser does not offer location.");
+      const msg = "This browser does not offer location.";
+      setLocateError(msg);
+      if (directionsActive()) setRouteError(`${msg} Choose "Pick on map" or search a station to set your start.`);
       return;
     }
     setLocating(true);
@@ -313,35 +304,42 @@ export default function Home() {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setLocating(false);
-        const lon = pos.coords.longitude;
-        const lat = pos.coords.latitude;
-        commit(
-          {
-            ...currentView(),
-            at: [lon, lat],
-            zoom: 13,
-            near: [lon, lat],
-            radius: 10_000,
-            // A near-me list ordered by name buries the closest pub at the
-            // bottom. Nearest-first is the only order that earns the GPS prompt.
-            order: "near",
-            place: null,
-          },
-          false,
-        );
+        const coords: LonLat = [pos.coords.longitude, pos.coords.latitude];
+        setUserLoc({
+          coords,
+          accuracyM: pos.coords.accuracy || 15,
+          heading: pos.coords.heading,
+        });
+        if (onLocated) onLocated(coords);
       },
       (err) => {
         setLocating(false);
-        // Geolocation failing silently is how "near me" buttons die quietly in
-        // production. Permission denied reads differently from a dead GPS.
-        setLocateError(
+        const msg =
           err.code === err.PERMISSION_DENIED
-            ? "Location is blocked. Allow it in the browser and try again."
-            : "Could not find you. Try again in a moment.",
-        );
+            ? "Location is blocked. Allow it in the browser, or pick a start on the map."
+            : "Could not find your location. Pick a start on the map or try again.";
+        setLocateError(msg);
+        if (directionsActive() && !originCoords()) setRouteError(msg);
       },
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 300_000 },
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
     );
+  };
+
+  const onNearMe = () => {
+    locateOnce(([lon, lat]) => {
+      commit(
+        {
+          ...currentView(),
+          at: [lon, lat],
+          zoom: 13,
+          near: [lon, lat],
+          radius: 10_000,
+          order: "near",
+          place: null,
+        },
+        false,
+      );
+    });
   };
 
   const clearNear = () => {
@@ -357,6 +355,179 @@ export default function Home() {
     commit({ ...currentView(), order, place: null }, false);
   };
 
+  // ---- Directions & Live Navigation logic ----
+  const startDirectionsTo = (place: PlaceRecord) => {
+    setDrawerOpen(false);
+    setNavigating(false);
+    setPickPointMode(false);
+    setRouteError(null);
+    if (!view().from && !userLoc()) {
+      setOriginLabel("My location");
+      locateOnce();
+    }
+    commit(
+      {
+        ...currentView(),
+        to: place.id,
+        place: null,
+        mode: view().mode || "walk",
+      },
+      false,
+    );
+  };
+
+  const closeDirections = () => {
+    setNavigating(false);
+    setPickPointMode(false);
+    setRoutes([]);
+    setRouteError(null);
+    setRouteAttribution(null);
+    setRecalculating(false);
+    commit({ ...currentView(), to: null, from: null }, false);
+  };
+
+  // Auto-locate when entering via deep link `/?to=...` with no `from`
+  createEffect(() => {
+    if (hydrated() && directionsActive() && !originCoords() && !locating() && !routeError()) {
+      locateOnce();
+    }
+  });
+
+  // Fetch route from stateless `/route` Worker proxy whenever origin, target, mode, or retry changes
+  let routeAbort: AbortController | null = null;
+  createEffect(() => {
+    const dest = directionsTarget();
+    const origin = originCoords();
+    const mode = view().mode;
+    const _seq = routeReqSeq();
+    if (!hydrated() || !dest || !origin) return;
+
+    routeAbort?.abort();
+    const ac = new AbortController();
+    routeAbort = ac;
+
+    setRouteLoading(true);
+    setRouteError(null);
+
+    const url =
+      `/route?from=${origin[0].toFixed(5)},${origin[1].toFixed(5)}` +
+      `&to=${dest.lon.toFixed(5)},${dest.lat.toFixed(5)}&mode=${mode}`;
+
+    void fetch(url, { signal: ac.signal })
+      .then(async (res) => {
+        const body = (await res.json()) as RouteResponse;
+        if (ac.signal.aborted) return;
+        if (!res.ok || !body.ok) {
+          const msg = !body.ok ? body.error : `Routing failed (${res.status})`;
+          setRouteError(msg);
+          setRoutes([straightLineFallback(origin, [dest.lon, dest.lat], mode)]);
+          setActiveRouteIndex(0);
+          setRouteAttribution("Direct line fallback");
+          return;
+        }
+        setRoutes(body.routes);
+        setActiveRouteIndex(0);
+        setRouteAttribution(body.attribution);
+      })
+      .catch((err) => {
+        if (ac.signal.aborted) return;
+        setRouteError(
+          err instanceof Error
+            ? `Could not reach routing server (${err.message}). Showing direct line.`
+            : "Could not reach routing server. Showing direct line.",
+        );
+        setRoutes([straightLineFallback(origin, [dest.lon, dest.lat], mode)]);
+        setActiveRouteIndex(0);
+        setRouteAttribution("Direct line fallback");
+      })
+      .finally(() => {
+        if (!ac.signal.aborted) {
+          setRouteLoading(false);
+          setRecalculating(false);
+        }
+      });
+
+    onCleanup(() => ac.abort());
+  });
+
+  const activeRoute = createMemo(() => routes()[activeRouteIndex()] ?? routes()[0] ?? null);
+
+  const pitStops = createMemo(() => {
+    const route = activeRoute();
+    if (!route || view().mode === "drive") return [];
+    return findPitStopsAlongRoute(route.geometry, records() ?? [], 150);
+  });
+
+  const hasPitStopLayers = createMemo(
+    () => view().sel.includes("water-bowls") && view().sel.includes("dog-bins"),
+  );
+
+  const loadPitStopLayers = () => {
+    const next = [...new Set([...view().sel, "water-bowls", "dog-bins"])];
+    commit({ ...currentView(), sel: next }, false);
+  };
+
+  const routeMapState = createMemo<RouteMapState | null>(() => {
+    const dest = directionsTarget();
+    const origin = originCoords();
+    const list = routes();
+    if (!dest || !origin || !list.length) return null;
+    return {
+      routes: list,
+      activeIndex: activeRouteIndex(),
+      mode: view().mode,
+      origin,
+      destination: [dest.lon, dest.lat],
+      pitStops: pitStops().map((ps) => ({
+        id: ps.place.id,
+        lat: ps.place.lat,
+        lon: ps.place.lon,
+        name: ps.place.name,
+      })),
+    };
+  });
+
+  const routeFitKey = createMemo(() => {
+    const dest = directionsTarget();
+    const origin = originCoords();
+    const r = activeRoute();
+    if (!dest || !origin || !r) return null;
+    return `${dest.id}:${origin[0].toFixed(4)},${origin[1].toFixed(4)}:${view().mode}:${activeRouteIndex()}`;
+  });
+
+  // Watch live GPS during active navigation + auto-recalculate if off-route
+  let lastRecalcAt = 0;
+  createEffect(() => {
+    if (!navigating() || typeof navigator === "undefined" || !("geolocation" in navigator)) return;
+    setFollowUser(true);
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const coords: LonLat = [pos.coords.longitude, pos.coords.latitude];
+        setUserLoc({
+          coords,
+          accuracyM: pos.coords.accuracy || 12,
+          heading: pos.coords.heading,
+        });
+        const r = activeRoute();
+        if (r && !r.straightLine) {
+          const prog = projectOntoRoute(coords, r.geometry);
+          if (isOffRoute(prog.distanceFromRouteM, view().mode)) {
+            const now = Date.now();
+            if (now - lastRecalcAt > 10_000) {
+              lastRecalcAt = now;
+              setRecalculating(true);
+              commit({ ...currentView(), from: null }, true);
+              setRouteReqSeq((n) => n + 1);
+            }
+          }
+        }
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 10_000 },
+    );
+    onCleanup(() => navigator.geolocation.clearWatch(watchId));
+  });
+
   const [shared, setShared] = createSignal(false);
   let sharedTimer: ReturnType<typeof setTimeout> | undefined;
   const onShare = async () => {
@@ -366,8 +537,6 @@ export default function Home() {
       await navigator.clipboard.writeText(url);
       setShared(true);
     } catch {
-      // Clipboard needs a secure context and a permission grant; the prompt
-      // fallback works everywhere the button does.
       const answer = window.prompt("Copy this link to share this view:", url);
       if (answer != null) setShared(true);
       else return;
@@ -375,9 +544,6 @@ export default function Home() {
     sharedTimer = setTimeout(() => setShared(false), 2000);
   };
 
-  // The filter, sort and share cluster. It lives over the map on desktop and
-  // inside the drawer on a phone. The drawer is the one place for controls, so
-  // the map itself carries no filter row at all.
   const filterControls = () => (
     <>
       <button
@@ -388,6 +554,22 @@ export default function Home() {
         title="Only places we can prove are open right now"
       >
         {view().openNow ? "● Open now" : "○ Open now"}
+      </button>
+      <button
+        type="button"
+        class="btn open-toggle"
+        aria-pressed={view().policy === "inside"}
+        onClick={() => onTogglePolicy("inside")}
+      >
+        Dogs inside
+      </button>
+      <button
+        type="button"
+        class="btn open-toggle"
+        aria-pressed={view().policy === "off_leash"}
+        onClick={() => onTogglePolicy("off_leash")}
+      >
+        Off-lead
       </button>
       <div class="order-switch" role="group" aria-label="Sort the list">
         <button
@@ -427,8 +609,40 @@ export default function Home() {
     </>
   );
 
-  // "/" focuses search from the keyboard, the one shortcut a directory earns.
-  // Ignored while typing, and Escape always blurs back out.
+  const sourceFilterRow = () => (
+    <div class="source-filter-row" role="group" aria-label="Filter by data source">
+      <button
+        type="button"
+        class="chip chip-sm"
+        classList={{ "chip-active": view().src.length === 0 }}
+        aria-pressed={view().src.length === 0}
+        onClick={onClearSources}
+      >
+        All sources
+      </button>
+      <For each={SOURCE_CATALOG}>
+        {(src) => {
+          const active = () => view().src.includes(src.id);
+          const cnt = () => sourceCounts()[src.id];
+          return (
+            <button
+              type="button"
+              class="chip chip-sm"
+              classList={{ "chip-active": active() }}
+              aria-pressed={active()}
+              onClick={() => onToggleSource(src.id)}
+            >
+              <span>{src.short}</span>
+              <Show when={cnt() != null && cnt()! > 0}>
+                <span class="chip-count">{cnt()}</span>
+              </Show>
+            </button>
+          );
+        }}
+      </For>
+    </div>
+  );
+
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
@@ -439,9 +653,7 @@ export default function Home() {
       }
       if (e.key === "Escape" && document.activeElement instanceof HTMLElement) {
         if (typing) document.activeElement.blur();
-        // With the drawer open, Escape belongs to the drawer (SideDrawer
-        // closes it); deselecting the place as well would make one keypress
-        // undo two things the reader only asked to undo one of.
+        else if (pickPointMode()) setPickPointMode(false);
         else if (selectedId() && !drawerOpen()) onSelect(null);
       }
     };
@@ -457,11 +669,7 @@ export default function Home() {
   });
 
   const countText = createMemo(() => {
-    // `hydrated() &&` so the pre-render and the first client render agree.
-    if (hydrated() && records.loading) return "Loading the directory…";
-    // A failed load is never allowed to read as "there is nothing here". That
-    // mistake is what made an eight-hour outage look like an empty site: the
-    // page returned 200, the list rendered zero rows, and nothing said why.
+    if (!hydrated() || records.loading) return "Loading the directory…";
     if (loadFailed()) return "Could not load the directory";
     const total = result().total;
     const extra = result().truncated ? "+" : "";
@@ -469,7 +677,14 @@ export default function Home() {
   });
 
   return (
-    <main class="finder">
+    <main
+      class="finder"
+      classList={{
+        "finder--card-open": !!selectedPlace() && !directionsActive(),
+        "finder--directions": directionsActive() && !navigating(),
+        "finder--navigating": navigating(),
+      }}
+    >
       <div class="finder-body">
         <div class="finder-map">
           <Show
@@ -488,49 +703,132 @@ export default function Home() {
               activeSelections={activeSelections()}
               selectedId={selectedId()}
               styles={STYLES}
+              route={routeMapState()}
+              routeFitKey={routeFitKey()}
+              userLocation={userLoc()}
+              followUser={navigating() && followUser()}
+              pickPointMode={pickPointMode()}
               onViewport={onViewport}
               onSelect={onSelect}
+              onPickPoint={(coords) => {
+                setPickPointMode(false);
+                setOriginLabel("Pinned start");
+                commit({ ...currentView(), from: coords }, false);
+              }}
+              onSelectAltRoute={(idx) => setActiveRouteIndex(idx)}
+              onUserDrag={() => {
+                if (navigating()) setFollowUser(false);
+              }}
               onFailed={setMapFailed}
+              onTubeLoaded={setTubeData}
             />
           </Show>
         </div>
-        <div class="finder-overlay">
-          <SearchBar value={view().q} onSearch={onSearch} />
-          <SelectionChips chips={chips()} onToggle={onToggle} />
-          <div class="row finder-tools">
-            <button
-              type="button"
-              class="btn near-me"
-              aria-label={view().near ? "Clear nearby search" : "Search near me"}
-              aria-pressed={!!view().near}
-              disabled={locating()}
-              onClick={() => (view().near ? clearNear() : onNearMe())}
-            >
-              {locating() ? "…" : view().near ? "✕ Nearby" : "◎ Nearby"}
-            </button>
-            {filterControls()}
+
+        <Show when={!directionsActive()}>
+          <div class="finder-overlay">
+            <SearchBar value={view().q} onSearch={onSearch} />
+            <SelectionChips chips={chips()} onToggle={onToggle} />
+            <div class="row finder-tools">
+              <button
+                type="button"
+                class="btn near-me"
+                aria-label={view().near ? "Clear nearby search" : "Search near me"}
+                aria-pressed={!!view().near}
+                disabled={locating()}
+                onClick={() => (view().near ? clearNear() : onNearMe())}
+              >
+                {locating() ? "…" : view().near ? "✕ Nearby" : "◎ Nearby"}
+              </button>
+              {filterControls()}
+            </div>
           </div>
-        </div>
-        {/* Outside the overlay: on a phone the overlay is hidden (the header
-            pill and the drawer replace it), and a geolocation failure must
-            still be seen. */}
-        <Show when={locateError()}>
+        </Show>
+
+        <Show when={locateError() && !directionsActive()}>
           {(msg) => (
             <p class="tiny finder-error" role="alert">
               {msg()}
             </p>
           )}
         </Show>
-        <Show when={selectedPlace()}>
+
+        <Show when={!directionsActive() && selectedPlace()}>
           {(place) => (
             <MiniCard
               place={place()}
               detailHref={detailHref()}
               onClose={() => onSelect(null)}
+              onDirections={startDirectionsTo}
               onReport={() => setReportPlace(place())}
             />
           )}
         </Show>
+
+        <Show when={directionsActive() && !navigating() ? directionsTarget() : null}>
+          {(dest) => (
+            <DirectionsPanel
+              destination={dest()}
+              originLabel={originLabel()}
+              originCoords={originCoords()}
+              mode={view().mode}
+              routes={routes()}
+              activeRouteIndex={activeRouteIndex()}
+              loading={routeLoading()}
+              error={routeError()}
+              attribution={routeAttribution()}
+              pickPointMode={pickPointMode()}
+              pitStops={pitStops()}
+              hasPitStopLayers={hasPitStopLayers()}
+              places={records() ?? []}
+              tube={tubeData()}
+              onClose={closeDirections}
+              onChangeMode={(m: TravelMode) => commit({ ...currentView(), mode: m }, false)}
+              onUseMyLocation={() => {
+                setPickPointMode(false);
+                setOriginLabel("My location");
+                commit({ ...currentView(), from: null }, false);
+                locateOnce();
+              }}
+              onPickOnMap={() => setPickPointMode(!pickPointMode())}
+              onSetOrigin={(coords, label) => {
+                setPickPointMode(false);
+                setOriginLabel(label);
+                commit({ ...currentView(), from: coords }, false);
+              }}
+              onSelectRoute={(idx) => setActiveRouteIndex(idx)}
+              onSelectStep={(step: RouteStep) => {
+                setFollowUser(false);
+                commit(
+                  { ...currentView(), at: step.location, zoom: 16.5 },
+                  true,
+                );
+              }}
+              onStartNav={() => {
+                setPickPointMode(false);
+                setNavigating(true);
+                setFollowUser(true);
+              }}
+              onRetry={() => setRouteReqSeq((n) => n + 1)}
+              onLoadPitStops={loadPitStopLayers}
+            />
+          )}
+        </Show>
+
+        <Show when={directionsActive() && navigating() && activeRoute() ? directionsTarget() : null}>
+          {(dest) => (
+            <NavigationHud
+              route={activeRoute()!}
+              destinationName={dest().name ?? "Destination"}
+              userPos={userLoc()?.coords ?? originCoords() ?? [dest().lon, dest().lat]}
+              followUser={followUser()}
+              recalculating={recalculating()}
+              onRecentre={() => setFollowUser(true)}
+              onEnd={() => setNavigating(false)}
+            />
+          )}
+        </Show>
+
         <Show when={reportPlace()}>
           {(pl) => (
             <ReportSheet
@@ -549,6 +847,7 @@ export default function Home() {
         onOpenChange={setDrawerOpen}
         filters={<SelectionChips chips={chips()} onToggle={onToggle} />}
         toolbar={filterControls()}
+        sourceFilters={sourceFilterRow()}
         vetPicker={
           <VetPicker
             registry={vetRegistry.registry()}
@@ -559,7 +858,7 @@ export default function Home() {
             onOpen={vetRegistry.open}
           />
         }
-        closeWhen={!!selectedPlace()}
+        closeWhen={!!selectedPlace() || directionsActive()}
       >
         <Show
           when={!loadFailed()}
@@ -571,7 +870,7 @@ export default function Home() {
               <p class="muted tiny">
                 This is a problem on our side, not yours. The map below still works, and the
                 listing is on{" "}
-                <a href="https://www.openstreetmap.org/copyright" rel="noopener">
+                <a href="https://www.openstreetmap.org/copyright" rel="noopener noreferrer" target="_blank">
                   OpenStreetMap
                 </a>
                 .
@@ -593,7 +892,7 @@ export default function Home() {
             )}
           </Show>
           <Show
-            when={places().length > 0 || (hydrated() && records.loading)}
+            when={places().length > 0 || !hydrated() || records.loading}
             fallback={<EmptyList q={view().q} selectionCount={view().sel.length} openNow={view().openNow} />}
           >
             <ul id="results" class="result-list" aria-label={title()}>
@@ -604,35 +903,28 @@ export default function Home() {
                     selected={p.id === selectedId()}
                     href={`/p/${encodeURIComponent(p.id)}${location.search}`}
                     onSelect={onSelect}
+                    onDirections={startDirectionsTo}
                   />
                 )}
               </For>
             </ul>
-
-            {/* The server's answer, for the browser to hydrate from. NoHydration
-                because the browser reads it out of the DOM rather than
-                re-rendering it — rendering it on both sides would be a second
-                copy of the directory in the document. */}
-            <NoHydration>
-              <Show when={records()}>
-                <script
-                  type="application/json"
-                  id={SEED_ELEMENT_ID}
-                  innerHTML={serialiseSeed(activeSelections(), records()!)}
-                />
-              </Show>
-            </NoHydration>
           </Show>
         </Show>
       </SideDrawer>
       <SearchOverlay
         open={searchOpen()}
+        query={view().q}
         chips={chips()}
+        places={records() ?? []}
+        activeSources={view().src}
+        sourceCounts={sourceCounts()}
         near={!!view().near}
         locating={locating()}
         onClose={() => setSearchOpen(false)}
         onToggle={(id) => onToggle(id)}
+        onToggleSource={onToggleSource}
         onSearch={(q) => onSearch(q)}
+        onSelectPlace={(id) => onSelect(id)}
         onNear={() => (view().near ? clearNear() : onNearMe())}
       />
     </main>
