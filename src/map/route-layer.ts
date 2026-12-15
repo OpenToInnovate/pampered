@@ -27,9 +27,9 @@ const PITSTOPS_SRC = "pampered-route-pitstops";
 const USER_SRC = "pampered-user-loc";
 
 const MODE_COLOURS: Record<TravelMode, string> = {
-  walk: "#a85630",
-  cycle: "#1d7a5e",
-  drive: "#1d5fa8",
+  walk: "#FF6B35",
+  cycle: "#18A974",
+  drive: "#2979FF",
 };
 
 const EMPTY_FC = { type: "FeatureCollection" as const, features: [] };
@@ -72,8 +72,8 @@ export function addRouteLayers(map: MLMap, beforeLayer?: string): void {
     layout: { "line-join": "round", "line-cap": "round" },
     paint: {
       "line-color": "#ffffff",
-      "line-width": 9,
-      "line-opacity": 0.95,
+      "line-width": 10.5,
+      "line-opacity": 0.98,
     },
   });
 
@@ -83,9 +83,9 @@ export function addRouteLayers(map: MLMap, beforeLayer?: string): void {
     source: ROUTE_SRC,
     layout: { "line-join": "round", "line-cap": "round" },
     paint: {
-      "line-color": ["coalesce", ["get", "colour"], "#a85630"],
-      "line-width": 5.5,
-      "line-opacity": 0.95,
+      "line-color": ["coalesce", ["get", "colour"], "#FF6B35"],
+      "line-width": 6,
+      "line-opacity": 0.96,
     },
   });
 
@@ -94,10 +94,10 @@ export function addRouteLayers(map: MLMap, beforeLayer?: string): void {
     type: "circle",
     source: PITSTOPS_SRC,
     paint: {
-      "circle-radius": 11,
+      "circle-radius": 12,
       "circle-color": "transparent",
-      "circle-stroke-color": "#2E6BC5",
-      "circle-stroke-width": 2.5,
+      "circle-stroke-color": "#FFD23F",
+      "circle-stroke-width": 3,
     },
   });
 
@@ -106,10 +106,10 @@ export function addRouteLayers(map: MLMap, beforeLayer?: string): void {
     type: "circle",
     source: ENDPOINTS_SRC,
     paint: {
-      "circle-radius": ["match", ["get", "role"], "origin", 7, 9],
-      "circle-color": ["match", ["get", "role"], "origin", "#2e7d5b", "#a85630"],
+      "circle-radius": ["match", ["get", "role"], "origin", 8.5, 11],
+      "circle-color": ["match", ["get", "role"], "origin", "#22C55E", "#FF5A36"],
       "circle-stroke-color": "#ffffff",
-      "circle-stroke-width": 2.5,
+      "circle-stroke-width": 3,
     },
   });
 
@@ -119,11 +119,11 @@ export function addRouteLayers(map: MLMap, beforeLayer?: string): void {
     source: USER_SRC,
     paint: {
       "circle-radius": ["coalesce", ["get", "radiusPx"], 18],
-      "circle-color": "#1d5fa8",
-      "circle-opacity": 0.16,
-      "circle-stroke-color": "#1d5fa8",
-      "circle-stroke-opacity": 0.35,
-      "circle-stroke-width": 1,
+      "circle-color": "#2563EB",
+      "circle-opacity": 0.18,
+      "circle-stroke-color": "#2563EB",
+      "circle-stroke-opacity": 0.4,
+      "circle-stroke-width": 1.5,
     },
   });
 
@@ -132,10 +132,10 @@ export function addRouteLayers(map: MLMap, beforeLayer?: string): void {
     type: "circle",
     source: USER_SRC,
     paint: {
-      "circle-radius": 8,
-      "circle-color": "#1d5fa8",
+      "circle-radius": 9,
+      "circle-color": "#2563EB",
       "circle-stroke-color": "#ffffff",
-      "circle-stroke-width": 2.5,
+      "circle-stroke-width": 3,
     },
   });
 }

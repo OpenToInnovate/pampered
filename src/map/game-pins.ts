@@ -1,0 +1,87 @@
+/**
+ * Cartoon game-location shop pins and cluster medallions, generated as crisp
+ * 2x SVG sprites from `selections.yaml` colours and `src/map/icons.tsx`.
+ */
+import { getIconDef } from "./icon-paths";
+
+export const PIN_WIDTH = 76;
+export const PIN_HEIGHT = 92;
+export const CLUSTER_SIZE = 84;
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const INK = "#2C2018";
+const GOLD = "#FFD23F";
+
+export type ClusterTier = "sm" | "md" | "lg";
+
+const CLUSTER_COLOURS: Record<ClusterTier, { fill: string; rim: string }> = {
+  sm: { fill: "#FF8A34", rim: "#FFB26B" },
+  md: { fill: "#F25449", rim: "#FF8A80" },
+  lg: { fill: "#8247E5", rim: "#B185FF" },
+};
+
+function renderGlyphSvg(iconName: string): string {
+  const def = getIconDef(iconName);
+  const fillPath = def.fill ? `<path d="${def.fill}" fill="#FFFFFF" stroke="none"/>` : "";
+  const strokePath = def.stroke
+    ? `<path d="${def.stroke}" fill="none" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`
+    : "";
+  // 24x24 icon box scaled 1.25x -> 30x30 centered around (38, 35)
+  return `<g transform="translate(23, 20) scale(1.25)">${fillPath}${strokePath}</g>`;
+}
+
+/**
+ * Chunky sticker-style game drop-pin anchored at the bottom tip (38, 86).
+ * Includes a ground shadow, white sticker border, dark comic outline,
+ * glossy top-left sheen, category glyph, and optional perk/hero stars.
+ */
+export function gamePinSvg(
+  colour: string,
+  iconName: string,
+  opts?: { selected?: boolean; starred?: boolean },
+): string {
+  const fill = HEX.test(colour) ? colour : "#21768B";
+  const selected = !!opts?.selected;
+  const starred = !!opts?.starred;
+  const bodyPath = "M38 82 C38 82 14 58 14 36 A24 24 0 1 1 62 36 C62 58 38 82 38 82 Z";
+
+  const aura = selected
+    ? `<path d="${bodyPath}" fill="none" stroke="${GOLD}" stroke-width="14" stroke-linejoin="round" opacity="0.92"/>`
+    : "";
+
+  const starBadge = starred
+    ? `<g transform="translate(59, 17)">
+        <circle cx="0" cy="0" r="10.5" fill="${GOLD}" stroke="${INK}" stroke-width="2.4"/>
+        <path d="M0-5.6 L1.7-1.7 L5.8 0 L1.7 1.7 L0 5.6 L-1.7 1.7 L-5.8 0 L-1.7-1.7 Z" fill="#FFFFFF"/>
+      </g>`
+    : "";
+
+  const crownStar = selected
+    ? `<g transform="translate(38, 9)">
+        <path d="M0-7.5 L2.2-2.2 L7.8-1.7 L3.4 2 L4.8 7.5 L0 4.4 L-4.8 7.5 L-3.4 2 L-7.8-1.7 L-2.2-2.2 Z" fill="${GOLD}" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>
+      </g>`
+    : "";
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${PIN_WIDTH}" height="${PIN_HEIGHT}" viewBox="0 0 ${PIN_WIDTH} ${PIN_HEIGHT}">
+  <ellipse cx="38" cy="86" rx="${selected ? 18 : 14}" ry="${selected ? 5 : 4}" fill="rgba(44,32,24,0.26)"/>
+  ${aura}
+  <path d="${bodyPath}" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="8" stroke-linejoin="round"/>
+  <path d="${bodyPath}" fill="${fill}" stroke="${INK}" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M22 28 A17 17 0 0 1 45 19" fill="none" stroke="rgba(255,255,255,0.34)" stroke-width="3.5" stroke-linecap="round"/>
+  ${renderGlyphSvg(iconName)}
+  ${starBadge}
+  ${crownStar}
+</svg>`;
+}
+
+/** Playful comic-bordered sticker medallion for clustered shop packs. */
+export function clusterBadgeSvg(tier: ClusterTier): string {
+  const palette = CLUSTER_COLOURS[tier] ?? CLUSTER_COLOURS.sm;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${CLUSTER_SIZE}" height="${CLUSTER_SIZE}" viewBox="0 0 ${CLUSTER_SIZE} ${CLUSTER_SIZE}">
+  <ellipse cx="42" cy="76" rx="22" ry="5" fill="rgba(44,32,24,0.24)"/>
+  <circle cx="42" cy="42" r="34" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="42" cy="42" r="30.5" fill="${palette.fill}" stroke="${INK}" stroke-width="3.4"/>
+  <circle cx="42" cy="42" r="26" fill="none" stroke="${palette.rim}" stroke-width="2" opacity="0.7"/>
+  <path d="M24 27 A22 22 0 0 1 56 23" fill="none" stroke="rgba(255,255,255,0.36)" stroke-width="4" stroke-linecap="round"/>
+</svg>`;
+}

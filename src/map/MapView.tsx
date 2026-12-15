@@ -7,7 +7,7 @@ import type { Bbox, LonLat } from "~/lib/geo";
 import { createMap, toPinFeatures } from "./controller";
 import type { Camera, MapHandle, PinFeature, SelectionStyle } from "./controller";
 import type { RouteMapState, UserLocationState } from "./route-layer";
-import type { TubeData } from "./tube";
+import type { TubeData, TubeStation } from "./tube";
 import { sameCamera } from "./camera";
 import type { CameraLike } from "./camera";
 
@@ -21,6 +21,7 @@ export interface MapPlace {
   lon: number;
   primary: string | null;
   selections: string[];
+  featured?: boolean;
 }
 
 interface Props {
@@ -36,6 +37,7 @@ interface Props {
   pickPointMode?: boolean;
   onViewport: (bbox: Bbox, camera: Camera) => void;
   onSelect: (id: string | null) => void;
+  onSelectStation?: (station: TubeStation | null) => void;
   onPickPoint?: (coords: LonLat) => void;
   onSelectAltRoute?: (index: number) => void;
   onUserDrag?: () => void;
@@ -69,6 +71,7 @@ export default function MapView(props: Props) {
         props.onViewport(bbox, camera);
       },
       onSelect: (id) => props.onSelect(id),
+      onSelectStation: (station) => props.onSelectStation?.(station),
       onPickPoint: (coords) => props.onPickPoint?.(coords),
       onSelectAltRoute: (idx) => props.onSelectAltRoute?.(idx),
       onUserDrag: () => props.onUserDrag?.(),

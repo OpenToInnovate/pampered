@@ -1,36 +1,34 @@
 /**
  * The MapLibre controller. No framework, no JSX, no Solid.
  *
- * It owns exactly three things: the map instance, the `pampered` GeoJSON source,
- * and the translation of selections into layers. Everything else — what the
- * viewport means, which URL it becomes, what a tap selects — belongs to the
- * caller, because those are product decisions and this file is a map driver.
- *
- * Carried over from `../OurBlock/src/globe.js`:
- *   - the OpenFreeMap style URL and the no-key setup that goes with it
- *   - inserting our layers below the first label layer, so place names stay readable
- *   - a hard failure path to the SVG fallback instead of a grey rectangle
- *
- * Deliberately not carried over: the 3D buildings, the pitch, the landmarks,
- * and the 1,600 lines of game around them. A finder is read at arm's length on
- * a phone; tilt is decoration it cannot afford.
+ * Renders the minimalistic storybook basemap (`cartoony.ts`), cartoon
+ * game-location shop pins (`game-pins.ts`), realistic London transit station
+ * badges (`tube.ts`), and storybook walking trails (`route-layer.ts`).
  */
 import type { Bbox, LonLat } from "~/lib/geo";
-import { iconSvg, isIconName } from "./icons";
-// The worker is a separate 500kb bundle that MapLibre loads at runtime. Vite
-// emits it as an asset and hands back its URL; without this MapLibre guesses a
-// URL relative to the main chunk, gets a 404, and the map fails with "Worker
-// failed to load" — which is exactly what the fallback is for, but not what a
-// working device should see.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import type {
   CircleLayerSpecification,
   ExpressionSpecification,
   SymbolLayerSpecification,
 } from "maplibre-gl";
-import { sepiaise } from "./sepia";
+import { applyCartoonyStyle } from "./cartoony";
+import {
+  CLUSTER_SIZE,
+  PIN_HEIGHT,
+  PIN_WIDTH,
+  clusterBadgeSvg,
+  gamePinSvg,
+} from "./game-pins";
+import { isIconName } from "./icons";
 import { svgToImage } from "./raster";
-import { addTubeLayers, type TubeData } from "./tube";
+import {
+  addTubeLayers,
+  TUBE_ICONS_LAYER,
+  TUBE_LABELS_LAYER,
+  type TubeData,
+  type TubeStation,
+} from "./tube";
 import {
   addRouteLayers,
   updateRouteLayers,
@@ -39,9 +37,7 @@ import {
   type UserLocationState,
 } from "./route-layer";
 
-// Liberty, not positron: liberty carries the OpenMapTiles `poi` layer, which is
-// where railway stations live. Positron has no POIs at all, so on it a station
-// is unrenderable — sepia.ts leans on that layer for landmarks.
+// Liberty carries the OpenMapTiles `poi` layer for airports cleanly.
 export const MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
 
 export interface Camera {
@@ -55,9 +51,11 @@ export interface PinFeature {
   type: "Feature";
   properties: {
     id: string;
-    /** Selection id. Drives the pin colour and, at high zoom, which white glyph sits on it. */
+    /** Selection id. Drives the pin colour & category glyph. */
     primary: string;
     name: string | null;
+    /** True when the venue has confirmed perks (water bowl, treats, dog menu, verified). */
+    featured?: boolean;
   };
   geometry: { type: "Point"; coordinates: LonLat };
 }
@@ -71,6 +69,7 @@ export interface SelectionStyle {
 export interface ControllerEvents {
   onMoveEnd: (bbox: Bbox, camera: Camera) => void;
   onSelect: (id: string | null) => void;
+  onSelectStation?: (station: TubeStation | null) => void;
   onFailed: (reason: string) => void;
   onReady: () => void;
   onPickPoint?: (coords: LonLat) => void;
@@ -84,8 +83,7 @@ type MLMap = import("maplibre-gl").Map;
 const CLUSTER_SOURCE_ID = "pampered";
 const SELECTED_SOURCE_ID = "pampered-selected";
 
-/** WebGL2 specifically. MapLibre v6 dropped the WebGL1 path entirely, so a
-    device that only speaks WebGL1 is a fallback device, not a map device. */
+/** WebGL2 specifically; fallback SVG map serves devices without it. */
 export function webgl2Ok(): boolean {
   try {
     const canvas = document.createElement("canvas");
@@ -110,9 +108,6 @@ function bboxOf(map: MLMap): Bbox {
   return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
 }
 
-/** Our layers go under the first label layer, so "Camden High Street" is never
-    hidden behind a pin. This is `tuckGroundUnderBuildings` from OurBlock with
-    the buildings taken out. */
 function firstLabelLayer(map: MLMap): string | undefined {
   for (const layer of map.getStyle()?.layers ?? []) {
     if (layer.type === "symbol") return layer.id;
@@ -120,13 +115,35 @@ function firstLabelLayer(map: MLMap): string | undefined {
   return undefined;
 }
 
-function pinColorExpression(styles: SelectionStyle[]): ExpressionSpecification {
-  const expr: unknown[] = ["match", ["get", "primary"]];
-  for (const s of styles) expr.push(s.id, s.colour);
-  expr.push("#6B7280");
-  // Hand-built but exactly the shape MapLibre evaluates. The cast is at the one
-  // place colours enter the map, so a bad colour fails here and nowhere else.
-  return expr as unknown as ExpressionSpecification;
+function pinImageExpression(
+  styles: SelectionStyle[],
+  selectedOnly = false,
+): ExpressionSpecification {
+  if (!styles.length) {
+    return (selectedOnly
+      ? "pampered-pin-unknown-sel"
+      : "pampered-pin-unknown") as unknown as ExpressionSpecification;
+  }
+  if (selectedOnly) {
+    const expr: unknown[] = ["match", ["get", "primary"]];
+    for (const s of styles) expr.push(s.id, `pampered-pin-${s.id}-sel`);
+    expr.push("pampered-pin-unknown-sel");
+    return expr as unknown as ExpressionSpecification;
+  }
+  const regular: unknown[] = ["match", ["get", "primary"]];
+  const starred: unknown[] = ["match", ["get", "primary"]];
+  for (const s of styles) {
+    regular.push(s.id, `pampered-pin-${s.id}`);
+    starred.push(s.id, `pampered-pin-${s.id}-star`);
+  }
+  regular.push("pampered-pin-unknown");
+  starred.push("pampered-pin-unknown-star");
+  return [
+    "case",
+    ["boolean", ["get", "featured"], false],
+    starred,
+    regular,
+  ] as unknown as ExpressionSpecification;
 }
 
 export interface MapHandle {
@@ -147,11 +164,6 @@ export interface MapHandle {
   destroy: () => void;
 }
 
-/**
- * Create the map inside `container`. Resolves with a handle once the style and
- * our layers are up; calls `events.onFailed` and resolves null when there is no
- * map to be had, so the caller can mount the SVG fallback instead.
- */
 export async function createMap(
   container: HTMLElement,
   initial: Camera,
@@ -190,14 +202,11 @@ export async function createMap(
       maxZoom: 18,
       maxPitch: 0,
       attributionControl: { compact: true },
-      // The map is full-bleed, not embedded in a scrolling page, so there is no
-      // scroll trap to protect against. Cooperative gestures would just make
-      // every zoom take two fingers for no reason.
       cooperativeGestures: false,
       dragRotate: false,
       touchPitch: false,
       touchZoomRotate: true,
-      fadeDuration: reducedMotion ? 0 : 300,
+      fadeDuration: reducedMotion ? 0 : 280,
       crossSourceCollisions: true,
     });
   } catch {
@@ -205,23 +214,57 @@ export async function createMap(
     return null;
   }
 
-  // Bottom-right, clear of the search pill and the drawer's edge tab. At the
-  // top they sat under the chips and hid the last chip on a phone.
-  map.addControl(new ml.NavigationControl({ visualizePitch: false, showCompass: false }), "bottom-right");
+  map.addControl(
+    new ml.NavigationControl({ visualizePitch: false, showCompass: false }),
+    "bottom-right",
+  );
   map.addControl(
     new ml.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, showUserLocation: true }),
     "bottom-right",
   );
 
   let destroyed = false;
-  /** Set once the style's `load` fires. Before that, any style-level error is
-      fatal; after it, a glyph or tile 404 is routine and must not tear down a
-      working map (OpenFreeMap's font URLs 404 while it falls back locally). */
   let styleReady = false;
   let allFeatures: PinFeature[] = [];
   let activeIds: readonly string[] = styles.map((s) => s.id);
   let selectedId: string | null = null;
   let pickPointActive = false;
+  let pulseRaf = 0;
+  const stationById = new Map<string, TubeStation>();
+
+  const existingLayers = (...ids: string[]) => ids.filter((id) => Boolean(map.getLayer(id)));
+
+  const stopPulse = () => {
+    if (pulseRaf) {
+      cancelAnimationFrame(pulseRaf);
+      pulseRaf = 0;
+    }
+  };
+
+  const syncPulse = () => {
+    stopPulse();
+    if (destroyed || !selectedId || !map.getLayer("pampered-selected-pulse")) return;
+    if (reducedMotion) {
+      map.setPaintProperty("pampered-selected-pulse", "circle-radius", 22);
+      map.setPaintProperty("pampered-selected-pulse", "circle-opacity", 0.3);
+      map.setPaintProperty("pampered-selected-pulse", "circle-stroke-opacity", 0.75);
+      return;
+    }
+    const start = performance.now();
+    const tick = (now: number) => {
+      if (destroyed || !selectedId || !map.getLayer("pampered-selected-pulse")) {
+        pulseRaf = 0;
+        return;
+      }
+      const t = ((now - start) % 1500) / 1500;
+      const ease = 1 - (1 - t) * (1 - t);
+      map.setPaintProperty("pampered-selected-pulse", "circle-radius", 12 + ease * 20);
+      map.setPaintProperty("pampered-selected-pulse", "circle-opacity", 0.42 * (1 - ease));
+      map.setPaintProperty("pampered-selected-pulse", "circle-stroke-opacity", 0.9 * (1 - ease));
+      pulseRaf = requestAnimationFrame(tick);
+    };
+    pulseRaf = requestAnimationFrame(tick);
+  };
 
   const applyFeatures = () => {
     if (destroyed) return;
@@ -245,13 +288,11 @@ export async function createMap(
       type: "FeatureCollection",
       features: feature ? [feature] : [],
     });
+    syncPulse();
   };
 
   map.on("webglcontextlost", () => events.onFailed("webglcontextlost"));
   map.on("error", (e) => {
-    // A tile or glyph failing after the style is up is routine (a tunnel, a
-    // tunnel's wifi, a font host with a 404). Only a failure before the style
-    // loads means the map cannot work at all.
     const src = (e as { sourceId?: string }).sourceId ?? "";
     if (!styleReady && !src) events.onFailed("style failed");
   });
@@ -265,12 +306,27 @@ export async function createMap(
     events.onMoveEnd(bboxOf(map), cameraOf(map));
   });
 
-  map.on("click", "pampered-pins", (e) => {
+  const handlePinClick = (e: import("maplibre-gl").MapLayerMouseEvent) => {
     if (pickPointActive) return;
     const feature = e.features?.[0];
     const id = feature?.properties?.["id"];
     events.onSelect(typeof id === "string" ? id : null);
-  });
+  };
+  map.on("click", "pampered-pins", handlePinClick);
+  map.on("click", "pampered-selected-pin", handlePinClick);
+
+  const handleStationClick = (e: import("maplibre-gl").MapLayerMouseEvent) => {
+    if (pickPointActive) return;
+    const shopLayers = existingLayers("pampered-pins", "pampered-selected-pin", "pampered-clusters");
+    if (shopLayers.length && map.queryRenderedFeatures(e.point, { layers: shopLayers }).length) {
+      return;
+    }
+    const rawId = e.features?.[0]?.properties?.["id"];
+    const station = typeof rawId === "string" ? (stationById.get(rawId) ?? null) : null;
+    if (station) events.onSelectStation?.(station);
+  };
+  map.on("click", TUBE_ICONS_LAYER, handleStationClick);
+  map.on("click", TUBE_LABELS_LAYER, handleStationClick);
 
   map.on("click", "pampered-clusters", async (e) => {
     if (pickPointActive) return;
@@ -285,7 +341,7 @@ export async function createMap(
       const coords = (features[0]?.geometry as { coordinates?: LonLat } | undefined)?.coordinates;
       if (coords) map.easeTo({ center: coords, zoom, duration: reducedMotion ? 0 : 400 });
     } catch {
-      // A cluster that will not expand is tapped again, not reported.
+      // Unexpandable cluster stays silent; next tap handles it.
     }
   });
 
@@ -295,31 +351,56 @@ export async function createMap(
     if (typeof index === "number") events.onSelectAltRoute?.(index);
   });
 
-  // Tapping empty map dismisses the selection — or picks a start point when
-  // pick-on-map mode is active.
   map.on("click", (e) => {
     if (pickPointActive) {
       events.onPickPoint?.([e.lngLat.lng, e.lngLat.lat]);
       return;
     }
-    const hits = map.queryRenderedFeatures(e.point, {
-      layers: ["pampered-pins", "pampered-clusters", "pampered-route-alt-line"],
-    });
-    if (!hits.length) events.onSelect(null);
+    const layers = existingLayers(
+      "pampered-pins",
+      "pampered-selected-pin",
+      "pampered-clusters",
+      "pampered-route-alt-line",
+      TUBE_ICONS_LAYER,
+      TUBE_LABELS_LAYER,
+    );
+    const hits = layers.length ? map.queryRenderedFeatures(e.point, { layers }) : [];
+    if (!hits.length) {
+      events.onSelect(null);
+      events.onSelectStation?.(null);
+    }
   });
 
-  map.on("mouseenter", "pampered-pins", () => {
-    if (!pickPointActive) map.getCanvas().style.cursor = "pointer";
-  });
-  map.on("mouseleave", "pampered-pins", () => {
-    map.getCanvas().style.cursor = pickPointActive ? "crosshair" : "";
-  });
-  map.on("mouseenter", "pampered-route-alt-line", () => {
-    if (!pickPointActive) map.getCanvas().style.cursor = "pointer";
-  });
-  map.on("mouseleave", "pampered-route-alt-line", () => {
-    map.getCanvas().style.cursor = pickPointActive ? "crosshair" : "";
-  });
+  for (const interactiveLayer of [
+    "pampered-pins",
+    "pampered-selected-pin",
+    "pampered-clusters",
+    "pampered-route-alt-line",
+    TUBE_ICONS_LAYER,
+    TUBE_LABELS_LAYER,
+  ]) {
+    map.on("mouseenter", interactiveLayer, () => {
+      if (!pickPointActive) map.getCanvas().style.cursor = "pointer";
+    });
+    map.on("mouseleave", interactiveLayer, () => {
+      map.getCanvas().style.cursor = pickPointActive ? "crosshair" : "";
+    });
+  }
+
+  const registerPinSprite = async (
+    id: string,
+    colour: string,
+    icon: string,
+    opts?: { selected?: boolean; starred?: boolean },
+  ) => {
+    if (map.hasImage(id)) return;
+    try {
+      const bitmap = await svgToImage(gamePinSvg(colour, icon, opts), PIN_WIDTH, PIN_HEIGHT);
+      if (!destroyed) map.addImage(id, bitmap, { pixelRatio: 2 });
+    } catch {
+      // Skip individual sprite if decode fails.
+    }
+  };
 
   const loaded = await new Promise<boolean>((resolve) => {
     let settled = false;
@@ -336,7 +417,7 @@ export async function createMap(
       clearTimeout(timer);
       styleReady = true;
       try {
-        sepiaise(map);
+        applyCartoonyStyle(map);
         const before = firstLabelLayer(map);
 
         map.addSource(CLUSTER_SOURCE_ID, {
@@ -351,26 +432,59 @@ export async function createMap(
           data: { type: "FeatureCollection", features: [] },
         });
 
+        addRouteLayers(map, before);
+
+        // Register cluster medallions
+        for (const tier of ["sm", "md", "lg"] as const) {
+          const imgId = `pampered-cluster-${tier}`;
+          if (!map.hasImage(imgId)) {
+            const bitmap = await svgToImage(clusterBadgeSvg(tier), CLUSTER_SIZE, CLUSTER_SIZE);
+            if (!destroyed) map.addImage(imgId, bitmap, { pixelRatio: 2 });
+          }
+        }
+
+        // Register cartoon game pins + perk stars + selected hero pins
+        await registerPinSprite("pampered-pin-unknown", "#6B7280", "paw");
+        await registerPinSprite("pampered-pin-unknown-star", "#6B7280", "paw", { starred: true });
+        await registerPinSprite("pampered-pin-unknown-sel", "#6B7280", "paw", { selected: true });
+
+        await Promise.all(
+          styles.flatMap((s) => {
+            const icon = s.icon && isIconName(s.icon) ? s.icon : "paw";
+            return [
+              registerPinSprite(`pampered-pin-${s.id}`, s.colour, icon),
+              registerPinSprite(`pampered-pin-${s.id}-star`, s.colour, icon, { starred: true }),
+              registerPinSprite(`pampered-pin-${s.id}-sel`, s.colour, icon, { selected: true }),
+            ];
+          }),
+        );
+
         const add = (layer: CircleLayerSpecification | SymbolLayerSpecification) => {
-          if (before) map.addLayer(layer, before);
+          if (before && map.getLayer(before)) map.addLayer(layer, before);
           else map.addLayer(layer);
         };
 
-        addRouteLayers(map, before);
-
         add({
           id: "pampered-clusters",
-          type: "circle",
+          type: "symbol",
           source: CLUSTER_SOURCE_ID,
           filter: ["has", "point_count"],
-          paint: {
-            "circle-color": "#55504a",
-            "circle-opacity": 0.9,
-            "circle-radius": ["step", ["get", "point_count"], 16, 25, 20, 100, 26],
-            "circle-stroke-color": "#ffffff",
-            "circle-stroke-width": 2,
+          layout: {
+            "icon-image": [
+              "step",
+              ["get", "point_count"],
+              "pampered-cluster-sm",
+              20,
+              "pampered-cluster-md",
+              100,
+              "pampered-cluster-lg",
+            ],
+            "icon-size": ["step", ["get", "point_count"], 0.78, 20, 0.9, 100, 1.02],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
           },
         });
+
         add({
           id: "pampered-cluster-count",
           type: "symbol",
@@ -378,67 +492,80 @@ export async function createMap(
           filter: ["has", "point_count"],
           layout: {
             "text-field": ["get", "point_count_abbreviated"],
-            "text-size": 12,
+            "text-font": ["Noto Sans Bold"],
+            "text-size": 13,
             "text-allow-overlap": true,
+            "text-ignore-placement": true,
           },
-          paint: { "text-color": "#ffffff" },
+          paint: {
+            "text-color": "#FFFFFF",
+            "text-halo-color": "#2C2018",
+            "text-halo-width": 1.4,
+          },
         });
 
         add({
           id: "pampered-pins",
-          type: "circle",
-          source: CLUSTER_SOURCE_ID,
-          filter: ["!", ["has", "point_count"]],
-          paint: {
-            "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 5, 14, 7, 18, 10],
-            // The match is data-driven from selections.yaml via `styles`, which
-            // is why adding a selection needs no code change: the colour arrives
-            // here as data and MapLibre never knows the difference.
-            "circle-color": pinColorExpression(styles),
-            "circle-stroke-color": "#ffffff",
-            "circle-stroke-width": 2,
-            "circle-stroke-opacity": 0.95,
-          },
-        });
-
-        // White glyphs on the coloured dots, only when close enough to read them.
-        // The names were checked against src/map/icons.tsx by `npm run check`,
-        // so isIconName failing here means content and code drifted at runtime.
-        for (const s of styles) {
-          if (!s.icon || !isIconName(s.icon)) continue;
-          const imageId = `pampered-icon-${s.id}`;
-          if (!map.hasImage(imageId)) {
-            try {
-              const bitmap = await svgToImage(iconSvg(s.icon, "#ffffff", 28), 28);
-              map.addImage(imageId, bitmap, { pixelRatio: 2 });
-            } catch {
-              // A missing glyph degrades to a plain dot. The chip still has the icon.
-            }
-          }
-        }
-        add({
-          id: "pampered-icons",
           type: "symbol",
           source: CLUSTER_SOURCE_ID,
           filter: ["!", ["has", "point_count"]],
-          minzoom: 15,
           layout: {
-            "icon-image": ["concat", "pampered-icon-", ["get", "primary"]],
-            "icon-size": 0.8,
+            "icon-image": pinImageExpression(styles, false),
+            "icon-anchor": "bottom",
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.56, 13.5, 0.76, 17, 0.98],
             "icon-allow-overlap": true,
-            "icon-ignore-placement": true,
+            "icon-padding": 1,
           },
         });
 
         add({
-          id: "pampered-selected",
+          id: "pampered-pin-labels",
+          type: "symbol",
+          source: CLUSTER_SOURCE_ID,
+          filter: ["!", ["has", "point_count"]],
+          minzoom: 15.2,
+          layout: {
+            "text-field": ["get", "name"],
+            "text-font": ["Noto Sans Bold"],
+            "text-size": 11.5,
+            "text-anchor": "top",
+            "text-offset": [0, 0.28],
+            "text-max-width": 9,
+            "text-optional": true,
+            "text-padding": 3,
+          },
+          paint: {
+            "text-color": "#2E2218",
+            "text-halo-color": "#FFFFFF",
+            "text-halo-width": 2.6,
+          },
+        });
+
+        // Selected hero layers sit on top of everything (basemap labels & transit hubs).
+        map.addLayer({
+          id: "pampered-selected-pulse",
           type: "circle",
           source: SELECTED_SOURCE_ID,
           paint: {
-            "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 9, 14, 12, 18, 15],
-            "circle-color": "transparent",
-            "circle-stroke-color": "#1c1a17",
-            "circle-stroke-width": 2.5,
+            "circle-radius": 16,
+            "circle-color": "#FFD23F",
+            "circle-opacity": 0.35,
+            "circle-stroke-color": "#FF6B35",
+            "circle-stroke-width": 3,
+            "circle-stroke-opacity": 0.85,
+          },
+        });
+
+        map.addLayer({
+          id: "pampered-selected-pin",
+          type: "symbol",
+          source: SELECTED_SOURCE_ID,
+          layout: {
+            "icon-image": pinImageExpression(styles, true),
+            "icon-anchor": "bottom",
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.78, 14, 0.96, 17, 1.16],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
           },
         });
 
@@ -459,7 +586,7 @@ export async function createMap(
   try {
     (window as unknown as { __pamperedMap?: MLMap }).__pamperedMap = map;
   } catch {
-    // Debug handle only; never load-bearing.
+    // Debug handle only.
   }
   events.onReady();
 
@@ -479,7 +606,17 @@ export async function createMap(
     },
     setTube: (data) => {
       if (destroyed) return;
-      void addTubeLayers(map, data).catch(() => undefined);
+      stationById.clear();
+      for (const s of data.stations) {
+        if (s.id) stationById.set(s.id, s);
+      }
+      void addTubeLayers(map, data)
+        .then(() => {
+          if (destroyed) return;
+          if (map.getLayer("pampered-selected-pulse")) map.moveLayer("pampered-selected-pulse");
+          if (map.getLayer("pampered-selected-pin")) map.moveLayer("pampered-selected-pin");
+        })
+        .catch(() => undefined);
     },
     setRoute: (state, fit) => {
       if (destroyed) return;
@@ -531,6 +668,7 @@ export async function createMap(
     },
     destroy: () => {
       destroyed = true;
+      stopPulse();
       map.remove();
     },
   };
@@ -545,6 +683,7 @@ export function toPinFeatures(
     lon: number;
     primary: string | null;
     selections: string[];
+    featured?: boolean;
   }[],
   fallbackPrimary: (ids: readonly string[]) => string | null,
 ): PinFeature[] {
@@ -554,7 +693,7 @@ export function toPinFeatures(
       const primary = p.primary ?? fallbackPrimary(p.selections) ?? "unknown";
       return {
         type: "Feature" as const,
-        properties: { id: p.id, primary, name: p.name },
+        properties: { id: p.id, primary, name: p.name, featured: !!p.featured },
         geometry: { type: "Point" as const, coordinates: [p.lon, p.lat] as LonLat },
       };
     });

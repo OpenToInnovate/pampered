@@ -32,16 +32,22 @@
   outline: none;
 }
 
-/* MapLibre's own controls, brought into the palette. */
+/* MapLibre's own controls, with crisp playful game-sticker polish. */
 .map-container .maplibregl-ctrl-group {
+  border: 2px solid color-mix(in srgb, var(--ink) 18%, transparent);
   border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-1);
+  box-shadow: var(--shadow-2);
   overflow: hidden;
 }
 
 .map-container .maplibregl-ctrl-group button {
   width: var(--tap-sm);
   height: var(--tap-sm);
+  transition: transform 140ms var(--ease);
+}
+
+.map-container .maplibregl-ctrl-group button:active {
+  transform: scale(0.94);
 }
 
 .map-container .maplibregl-ctrl-attrib {
@@ -86,7 +92,7 @@
   align-items: center;
   gap: 8px;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 2px solid color-mix(in srgb, var(--ink) 16%, transparent);
   border-radius: var(--radius);
   box-shadow: var(--shadow-2);
   padding: 8px 10px 8px 12px;
@@ -170,7 +176,7 @@
   gap: 7px;
   min-height: var(--tap-sm);
   padding: 0 13px 0 10px;
-  border: 1px solid var(--line);
+  border: 2px solid color-mix(in srgb, var(--ink) 14%, transparent);
   border-radius: var(--radius-pill);
   background: var(--glass);
   -webkit-backdrop-filter: blur(12px);
@@ -183,11 +189,11 @@
   transition:
     background var(--dur) var(--ease),
     border-color var(--dur) var(--ease),
-    transform var(--dur) var(--ease);
+    transform 150ms var(--ease);
 }
 
 .chip:active {
-  transform: scale(0.97);
+  transform: scale(0.95);
 }
 
 .chip svg {
@@ -226,13 +232,18 @@
   gap: 6px;
   min-height: var(--tap-sm);
   padding: 0 12px;
-  border: 1px solid var(--line-strong);
+  border: 2px solid color-mix(in srgb, var(--ink) 16%, transparent);
   border-radius: var(--radius-pill);
   background: var(--surface);
   box-shadow: var(--shadow-1);
   font-size: 15px;
   font-weight: 700;
   color: var(--ink);
+  transition: transform 150ms var(--ease);
+}
+
+.near-me:active {
+  transform: scale(0.95);
 }
 
 .near-me[aria-pressed="true"] {
@@ -301,10 +312,39 @@
   bottom: calc(var(--safe-bottom) + 12px);
   z-index: 20;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 2px solid color-mix(in srgb, var(--ink) 16%, transparent);
   border-radius: var(--radius);
   box-shadow: var(--shadow-3);
   padding: 14px 14px 12px;
+}
+
+.station-card-logos {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.station-lines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.station-line-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.station-nearby {
+  margin: 10px 0 0;
+  color: var(--ink-2);
 }
 
 .mini-card-top {
@@ -1530,5 +1570,13 @@
 
   .finder--navigating .nav-floating-tools {
     right: 420px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chip:active,
+  .near-me:active,
+  .map-container .maplibregl-ctrl-group button:active {
+    transform: none;
   }
 }

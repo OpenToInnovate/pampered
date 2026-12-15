@@ -28,12 +28,14 @@ import SearchOverlay from "~/components/SearchOverlay";
 import SelectionChips from "~/components/SelectionChips";
 import type { ChipSelection } from "~/components/SelectionChips";
 import SideDrawer from "~/components/SideDrawer";
+import SiteFooter from "~/components/SiteFooter";
 import SponsorCard from "~/components/SponsorCard";
+import StationCard from "~/components/StationCard";
 import VetPicker, { createVetRegistry } from "~/components/VetPicker";
 import { selections } from "~/content/selections";
 import { hydrateMyVet, myVet, providerById, setMyVet } from "~/content/vets";
 import { loadSelections } from "~/lib/dataset";
-import type { Bbox, LonLat } from "~/lib/geo";
+import { distMetres, type Bbox, type LonLat } from "~/lib/geo";
 import { findPitStopsAlongRoute, isOffRoute, projectOntoRoute } from "~/lib/navigation";
 import {
   straightLineFallback,
@@ -56,7 +58,7 @@ import {
 import MapView from "~/map/MapView";
 import type { Camera, MapPlace, RouteMapState, SelectionStyle, UserLocationState } from "~/map/MapView";
 import SvgFallback from "~/map/SvgFallback";
-import type { TubeData } from "~/map/tube";
+import type { TubeData, TubeStation } from "~/map/tube";
 
 const KNOWN_IDS = new Set(selections.map((s) => s.id));
 const STYLES: SelectionStyle[] = selections.map((s) => ({ id: s.id, colour: s.colour, icon: s.icon }));
@@ -76,6 +78,7 @@ export default function Home() {
   const [locating, setLocating] = createSignal(false);
   const [locateError, setLocateError] = createSignal<string | null>(null);
   const [tubeData, setTubeData] = createSignal<TubeData | null>(null);
+  const [selectedStation, setSelectedStation] = createSignal<TubeStation | null>(null);
 
   const commit = (v: ViewState, replace: boolean) => {
     navigate(`/${serialiseView(v)}`, { replace, scroll: false });
@@ -175,8 +178,22 @@ export default function Home() {
       lon: p.lon,
       primary: p.primary,
       selections: p.selections,
+      featured: Boolean(p.dogWater || p.dogTreats || p.dogMenu || p.verified),
     })),
   );
+
+  const stationNearbyCount = createMemo(() => {
+    const st = selectedStation();
+    const recs = records();
+    if (!st || !recs?.length) return 0;
+    const active = new Set(view().sel);
+    let count = 0;
+    for (const p of recs) {
+      if (active.size && !p.selections.some((s) => active.has(s))) continue;
+      if (distMetres(st.lat, st.lon, p.lat, p.lon) <= 800) count++;
+    }
+    return count;
+  });
 
   const camera = createMemo<Camera>(() => {
     const v = view();
@@ -255,6 +272,7 @@ export default function Home() {
 
   const onSelect = (id: string | null) => {
     if (directionsActive()) return;
+    if (id) setSelectedStation(null);
     commit({ ...currentView(), place: id }, false);
   };
 
@@ -369,6 +387,7 @@ export default function Home() {
 
   // ---- Directions & Live Navigation logic ----
   const startDirectionsTo = (place: PlaceRecord) => {
+    setSelectedStation(null);
     setDrawerOpen(false);
     setNavigating(false);
     setPickPointMode(false);
@@ -624,6 +643,7 @@ export default function Home() {
         if (typing) document.activeElement.blur();
         else if (pickPointMode()) setPickPointMode(false);
         else if (selectedId() && !drawerOpen()) onSelect(null);
+        else if (selectedStation() && !drawerOpen()) setSelectedStation(null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -649,7 +669,7 @@ export default function Home() {
     <main
       class="finder"
       classList={{
-        "finder--card-open": !!selectedPlace() && !directionsActive(),
+        "finder--card-open": (!!selectedPlace() || !!selectedStation()) && !directionsActive(),
         "finder--directions": directionsActive() && !navigating(),
         "finder--navigating": navigating(),
       }}
@@ -679,6 +699,15 @@ export default function Home() {
               pickPointMode={pickPointMode()}
               onViewport={onViewport}
               onSelect={onSelect}
+              onSelectStation={(st) => {
+                if (directionsActive()) return;
+                if (st) {
+                  if (selectedId()) commit({ ...currentView(), place: null }, false);
+                  setSelectedStation(st);
+                } else {
+                  setSelectedStation(null);
+                }
+              }}
               onPickPoint={(coords) => {
                 setPickPointMode(false);
                 setOriginLabel("Pinned start");
@@ -734,6 +763,32 @@ export default function Home() {
               onClose={() => onSelect(null)}
               onDirections={startDirectionsTo}
               onReport={() => setReportPlace(place())}
+            />
+          )}
+        </Show>
+
+        <Show when={!directionsActive() && !selectedPlace() ? selectedStation() : null}>
+          {(st) => (
+            <StationCard
+              station={st()}
+              lines={tubeData()?.lines ?? []}
+              nearbyCount={stationNearbyCount()}
+              onClose={() => setSelectedStation(null)}
+              onExplore={(station) => {
+                setSelectedStation(null);
+                setDrawerOpen(true);
+                commit(
+                  {
+                    ...currentView(),
+                    at: [station.lon, station.lat],
+                    zoom: 15.5,
+                    place: null,
+                    near: null,
+                    radius: null,
+                  },
+                  false,
+                );
+              }}
             />
           )}
         </Show>

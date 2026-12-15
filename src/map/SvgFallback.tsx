@@ -55,7 +55,11 @@ export default function SvgFallback(props: {
 
   return (
     <div class="map-fallback" role="img" aria-label={`${points().pts.length} places shown as a diagram`}>
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} class="map-fallback-svg">
+      <svg
+        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        class="map-fallback-svg"
+        style={{ background: "#F8F4E8" }}
+      >
         {(() => {
           const { project, pts } = points();
           if (!project) return null;
@@ -72,18 +76,38 @@ export default function SvgFallback(props: {
                   const selected = p.id === props.selectedId;
                   return (
                     <g>
+                      {selected && (
+                        <circle
+                          cx={x}
+                          cy={y}
+                          r={16}
+                          fill="#FFD23F"
+                          fill-opacity={0.35}
+                          stroke="#FF6B35"
+                          stroke-width={2.5}
+                        />
+                      )}
                       <circle
                         cx={x}
                         cy={y}
-                        r={selected ? 11 : 7}
+                        r={selected ? 11.5 : 8}
                         fill={colour}
-                        stroke={selected ? "#1c1a17" : "#ffffff"}
-                        stroke-width={selected ? 3 : 2}
+                        stroke="#ffffff"
+                        stroke-width={3}
                         style={{ cursor: "pointer" }}
                         onClick={() => props.onSelect(p.id === props.selectedId ? null : p.id)}
                       >
                         <title>{labelOf(p)}</title>
                       </circle>
+                      <circle
+                        cx={x}
+                        cy={y}
+                        r={selected ? 11.5 : 8}
+                        fill="none"
+                        stroke="#2C2018"
+                        stroke-width={1.6}
+                        style={{ "pointer-events": "none" }}
+                      />
                     </g>
                   );
                 }}

@@ -1,28 +1,8 @@
 /**
- * London's railway stations as landmark symbols: one roundel colour per
- * network — red for the Underground, orange for the Overground, purple for the
- * Elizabeth line, teal for the DLR — and the National Rail double arrow for the
- * central termini.
- *
- * One colour per network, not one per Underground line. Eleven line colours at
- * 20–48 px read as noise, and the roundel's job is "a Tube station is here",
- * not "the Piccadilly line is here". The data still records each station's
- * lines; only the drawing collapses them.
- *
- * These are landmarks, not venues. They never appear in the chips or the
- * published directory; they are context, so the reader can say "the pub is by
- * Angel" and see where Angel is. The data is a small static file built by
- * `npm run refresh:tube`, not a request-time query.
- *
- * The marks are simplified likenesses, not reproductions: the roundel has no
- * lettering and the double arrow no serif, because at 20–48 px the text is
- * unreadable noise. What carries the identity is the silhouette and the
- * official colour.
- *
- * One mark per station, in its first line's colour. A segmented ring for
- * multi-line interchanges was tried and rejected: at phone size the segments
- * became mush, and every combination is another image to bake. The station
- * name underneath carries the rest.
+ * London railway stations as realistic, interactive game-world landmark badges:
+ * two-tone TfL roundels (network ring + TfL corporate blue bar + network name),
+ * the interlocking National Rail double-arrow plaque, and paired interchange
+ * capsules for multi-network hubs.
  */
 import type { GeoJSONSource, Map as MLMap, SymbolLayerSpecification } from "maplibre-gl";
 import { svgToImage } from "./raster";
@@ -49,50 +29,23 @@ export interface TubeData {
   stations: TubeStation[];
 }
 
+export type NetworkType = "tube" | "overground" | "elizabeth" | "dlr" | "rail";
+
 const SOURCE = "pampered-tube";
-const ICONS = "pampered-tube-icons";
-const LABELS = "pampered-tube-labels";
-const UNKNOWN = "tube-unknown";
+const PEDESTAL = "pampered-tube-pedestal";
+export const TUBE_ICONS_LAYER = "pampered-tube-icons";
+export const TUBE_LABELS_LAYER = "pampered-tube-labels";
+const UNKNOWN_BADGE = "tube-badge-unknown";
+
 const HEX = /^#[0-9a-f]{6}$/i;
+const INK = "#2C2018";
+const TFL_BLUE = "#0019A8";
+const NR_RED = "#DC241F";
 
-/** A roundel in one colour: white disc, coloured ring, coloured bar. The thin
-    dark outlines are not decoration — Circle yellow and Waterloo & City teal
-    are close enough to the cream disc that without them the ring disappears. */
-export function roundelSvg(colour: string): string {
-  const fill = HEX.test(colour) ? colour : "#6B7280";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-  <circle cx="24" cy="24" r="22" fill="#fffaf0" stroke="rgba(60,45,20,0.18)" stroke-width="1"/>
-  <circle cx="24" cy="24" r="14" fill="none" stroke="${fill}" stroke-width="6"/>
-  <rect x="5" y="20" width="38" height="8" fill="${fill}"/>
-  <circle cx="24" cy="24" r="14" fill="none" stroke="rgba(40,30,10,0.32)" stroke-width="0.8"/>
-  <rect x="5" y="20" width="38" height="8" fill="none" stroke="rgba(40,30,10,0.32)" stroke-width="0.8"/>
-</svg>`;
-}
-
-/** The National Rail double arrow, simplified: two arrows in opposite
-    directions, the shape station signage uses for heavy rail. Drawn in the
-    network red on the same white disc as the roundels, so a terminus and a
-    tube station read as the same kind of thing from the same distance. */
-export function railIconSvg(colour: string): string {
-  const fill = HEX.test(colour) ? colour : "#6B7280";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-  <circle cx="24" cy="24" r="22" fill="#fffaf0" stroke="rgba(60,45,20,0.18)" stroke-width="1"/>
-  <g fill="${fill}">
-    <rect x="17" y="15" width="20" height="5" rx="1"/>
-    <polygon points="17,11 17,24 8,17.5"/>
-    <rect x="11" y="28" width="20" height="5" rx="1"/>
-    <polygon points="31,24 31,37 40,30.5"/>
-  </g>
-  <circle cx="24" cy="24" r="22" fill="none" stroke="rgba(40,30,10,0.32)" stroke-width="0.8"/>
-</svg>`;
-}
-
-/** One icon per network: roundels for the Underground and the roundel
-    networks, the double arrow for National Rail. */
-export function iconSvgFor(type: string): string {
-  const colour = TYPE_COLOUR[type] ?? "#6B7280";
-  return type === "rail" ? railIconSvg(colour) : roundelSvg(colour);
-}
+export const SINGLE_BADGE_W = 88;
+export const SINGLE_BADGE_H = 74;
+export const INTERCHANGE_BADGE_W = 136;
+export const INTERCHANGE_BADGE_H = 74;
 
 const UNDERGROUND_LINES = new Set([
   "bakerloo",
@@ -108,14 +61,21 @@ const UNDERGROUND_LINES = new Set([
   "waterloo-city",
 ]);
 
-/** The colours the marks are drawn in. Underground red is the roundel's own
-    red, not any one line's; National Rail keeps its double-arrow red. */
-const TYPE_COLOUR: Record<string, string> = {
-  tube: "#DC241F",
-  overground: "#EE7C0E",
-  elizabeth: "#6950A1",
-  dlr: "#00AFAD",
-  rail: "#DC241F",
+const NETWORK_PRIORITY: NetworkType[] = ["tube", "elizabeth", "overground", "dlr", "rail"];
+
+const ROUNDEL_SPEC: Record<Exclude<NetworkType, "rail">, { ring: string; label: string; fontSize: number }> = {
+  tube: { ring: "#DC241F", label: "UNDERGROUND", fontSize: 6.4 },
+  overground: { ring: "#EF7B10", label: "OVERGROUND", fontSize: 6.5 },
+  elizabeth: { ring: "#6950A1", label: "ELIZABETH", fontSize: 7.4 },
+  dlr: { ring: "#00AFAD", label: "DLR", fontSize: 9.2 },
+};
+
+const COLOUR_TO_NETWORK: Record<string, Exclude<NetworkType, "rail">> = {
+  "#DC241F": "tube",
+  "#EE7C0E": "overground",
+  "#EF7B10": "overground",
+  "#6950A1": "elizabeth",
+  "#00AFAD": "dlr",
 };
 
 /** Collapse a line id to the network whose mark it shares. */
@@ -123,14 +83,126 @@ export function typeOf(lineId: string): string {
   return UNDERGROUND_LINES.has(lineId) ? "tube" : lineId;
 }
 
-/** Landmarks paint last. Because the icons and names allow overlap, style
-    order no longer decides whether they survive the placement pass — it only
-    decides what covers what. Placed on top, a roundel is never hidden by a
-    basemap shop icon or a street label when the reader has zoomed in to find
-    the station. */
+/** Deduplicated ordered network list for a station (max 2 emblems in capsule). */
+export function stationNetworks(station: Pick<TubeStation, "lines" | "primary">): NetworkType[] {
+  const seen = new Set<NetworkType>();
+  const raw = station.lines?.length ? station.lines : [station.primary];
+  for (const line of raw) {
+    const t = typeOf(line);
+    if (
+      t === "tube" ||
+      t === "overground" ||
+      t === "elizabeth" ||
+      t === "dlr" ||
+      t === "rail"
+    ) {
+      seen.add(t);
+    }
+  }
+  if (!seen.size) seen.add("tube");
+  return NETWORK_PRIORITY.filter((n) => seen.has(n)).slice(0, 2);
+}
+
+/** Draw an authentic two-tone TfL roundel centered at (0, 0) in a ~66x50 local box. */
+function roundelInner(ringColour: string, barLabel: string, fontSize: number): string {
+  const safeRing = HEX.test(ringColour) ? ringColour : "#6B7280";
+  const textEl = barLabel
+    ? `<text x="0" y="3.2" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-weight="800" font-size="${fontSize}" letter-spacing="0.35">${barLabel}</text>`
+    : "";
+  return `<circle cx="0" cy="0" r="22" fill="#FFFFFF"/>
+  <circle cx="0" cy="0" r="17.5" fill="none" stroke="${safeRing}" stroke-width="8"/>
+  <rect x="-29" y="-6.2" width="58" height="12.4" rx="1.6" fill="${TFL_BLUE}"/>
+  ${textEl}`;
+}
+
+/** Draw the iconic National Rail plaque + white interlocking double-arrow centered at (0, 0). */
+function railInner(colour = NR_RED): string {
+  const fill = HEX.test(colour) ? colour : NR_RED;
+  return `<rect x="-27" y="-19" width="54" height="38" rx="8.5" fill="${fill}"/>
+  <g stroke="#FFFFFF" stroke-width="3.8" fill="none" stroke-linecap="butt" stroke-linejoin="bevel">
+    <path d="M-20 -5 H20"/>
+    <path d="M-20 5 H20"/>
+    <path d="M-11 -13 L6 -5 L-6 5 L11 13"/>
+  </g>`;
+}
+
+/**
+ * Authentic TfL roundel sticker badge. Accepts either a network id
+ * (`"tube"`, `"overground"`, `"elizabeth"`, `"dlr"`) or a hex colour string.
+ */
+export function roundelSvg(typeOrColour: string): string {
+  const spec =
+    typeOrColour in ROUNDEL_SPEC
+      ? ROUNDEL_SPEC[typeOrColour as Exclude<NetworkType, "rail">]
+      : COLOUR_TO_NETWORK[typeOrColour.toUpperCase()]
+        ? ROUNDEL_SPEC[COLOUR_TO_NETWORK[typeOrColour.toUpperCase()]!]
+        : { ring: HEX.test(typeOrColour) ? typeOrColour : "#6B7280", label: "", fontSize: 7 };
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SINGLE_BADGE_W}" height="${SINGLE_BADGE_H}" viewBox="0 0 ${SINGLE_BADGE_W} ${SINGLE_BADGE_H}">
+  <ellipse cx="44" cy="67.5" rx="22" ry="4.5" fill="rgba(44,32,24,0.24)"/>
+  <rect x="8" y="6" width="72" height="58" rx="29" fill="#FFFFFF" stroke="${INK}" stroke-width="3"/>
+  <g transform="translate(44, 35)">
+    ${roundelInner(spec.ring, spec.label, spec.fontSize)}
+  </g>
+</svg>`;
+}
+
+/** Authentic National Rail double-arrow sticker badge. */
+export function railIconSvg(colour = NR_RED): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SINGLE_BADGE_W}" height="${SINGLE_BADGE_H}" viewBox="0 0 ${SINGLE_BADGE_W} ${SINGLE_BADGE_H}">
+  <ellipse cx="44" cy="67.5" rx="23" ry="4.5" fill="rgba(44,32,24,0.24)"/>
+  <rect x="9" y="8" width="70" height="54" rx="14" fill="#FFFFFF" stroke="${INK}" stroke-width="3"/>
+  <g transform="translate(44, 35)">
+    ${railInner(colour)}
+  </g>
+</svg>`;
+}
+
+/** Paired multi-network capsule badge (e.g. Tube + Elizabeth at Bond Street). */
+export function interchangeSvg(networks: readonly NetworkType[]): string {
+  const pair = networks.slice(0, 2);
+  if (pair.length <= 1) return iconSvgFor(pair[0] ?? "tube");
+
+  const renderSlot = (net: NetworkType) => {
+    if (net === "rail") return railInner(NR_RED);
+    const spec = ROUNDEL_SPEC[net];
+    return roundelInner(spec.ring, spec.label, spec.fontSize);
+  };
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${INTERCHANGE_BADGE_W}" height="${INTERCHANGE_BADGE_H}" viewBox="0 0 ${INTERCHANGE_BADGE_W} ${INTERCHANGE_BADGE_H}">
+  <ellipse cx="68" cy="67.5" rx="44" ry="4.5" fill="rgba(44,32,24,0.24)"/>
+  <rect x="6" y="7" width="124" height="56" rx="28" fill="#FFFFFF" stroke="${INK}" stroke-width="3"/>
+  <g transform="translate(40, 35) scale(0.84)">
+    ${renderSlot(pair[0]!)}
+  </g>
+  <g transform="translate(96, 35) scale(0.84)">
+    ${renderSlot(pair[1]!)}
+  </g>
+</svg>`;
+}
+
+/** One realistic icon badge for a single network id. */
+export function iconSvgFor(type: string): string {
+  if (type === "rail") return railIconSvg(NR_RED);
+  if (type in ROUNDEL_SPEC) return roundelSvg(type);
+  return roundelSvg("#6B7280");
+}
+
+function badgeImageDims(badgeKey: string): { width: number; height: number } {
+  return badgeKey.includes("+")
+    ? { width: INTERCHANGE_BADGE_W, height: INTERCHANGE_BADGE_H }
+    : { width: SINGLE_BADGE_W, height: SINGLE_BADGE_H };
+}
+
+function badgeSvgForKey(badgeKey: string): string {
+  const parts = badgeKey.split("+").filter(Boolean) as NetworkType[];
+  return parts.length > 1 ? interchangeSvg(parts) : iconSvgFor(parts[0] ?? "tube");
+}
+
 function raiseLandmarks(map: MLMap): void {
-  if (map.getLayer(ICONS)) map.moveLayer(ICONS);
-  if (map.getLayer(LABELS)) map.moveLayer(LABELS);
+  if (map.getLayer(PEDESTAL)) map.moveLayer(PEDESTAL);
+  if (map.getLayer(TUBE_ICONS_LAYER)) map.moveLayer(TUBE_ICONS_LAYER);
+  if (map.getLayer(TUBE_LABELS_LAYER)) map.moveLayer(TUBE_LABELS_LAYER);
 }
 
 export async function addTubeLayers(map: MLMap, data: TubeData): Promise<void> {
@@ -139,19 +211,40 @@ export async function addTubeLayers(map: MLMap, data: TubeData): Promise<void> {
   );
   if (!stations.length) return;
 
+  const badgeKeys = new Set<string>();
   const collection = {
     type: "FeatureCollection" as const,
-    features: stations.map((s) => ({
-      type: "Feature" as const,
-      properties: {
-        name: s.name,
-        primary: s.primary,
-        lines: s.lines.join(","),
-        count: s.lines.length,
-      },
-      geometry: { type: "Point" as const, coordinates: [s.lon, s.lat] as [number, number] },
-    })),
+    features: stations.map((s) => {
+      const nets = stationNetworks(s);
+      const badgeKey = nets.join("+");
+      badgeKeys.add(badgeKey);
+      return {
+        type: "Feature" as const,
+        properties: {
+          id: s.id,
+          name: s.name,
+          primary: s.primary,
+          lines: s.lines.join(","),
+          badgeKey,
+          count: s.lines.length,
+        },
+        geometry: { type: "Point" as const, coordinates: [s.lon, s.lat] as [number, number] },
+      };
+    }),
   };
+
+  for (const key of badgeKeys) {
+    const imgId = `tube-badge-${key}`;
+    if (map.hasImage(imgId)) continue;
+    const dims = badgeImageDims(key);
+    try {
+      map.addImage(imgId, await svgToImage(badgeSvgForKey(key), dims.width, dims.height), {
+        pixelRatio: 2,
+      });
+    } catch {
+      // Falls back to grey roundel if decode fails.
+    }
+  }
 
   const existing = map.getSource(SOURCE) as GeoJSONSource | undefined;
   if (existing) {
@@ -160,11 +253,13 @@ export async function addTubeLayers(map: MLMap, data: TubeData): Promise<void> {
     return;
   }
 
-  // The grey fallback goes in first, so the layer can appear after a single
-  // rasterised image; a mark with no colour is worse than a grey one.
-  if (!map.hasImage(UNKNOWN)) {
+  if (!map.hasImage(UNKNOWN_BADGE)) {
     try {
-      map.addImage(UNKNOWN, await svgToImage(roundelSvg("#6B7280"), 48), { pixelRatio: 2 });
+      map.addImage(
+        UNKNOWN_BADGE,
+        await svgToImage(roundelSvg("#6B7280"), SINGLE_BADGE_W, SINGLE_BADGE_H),
+        { pixelRatio: 2 },
+      );
     } catch {
       return;
     }
@@ -172,57 +267,40 @@ export async function addTubeLayers(map: MLMap, data: TubeData): Promise<void> {
 
   map.addSource(SOURCE, { type: "geojson", data: collection });
 
-  // Five marks, one per network — not eleven Underground line colours.
-  const types = new Set<string>(["tube", "overground", "elizabeth", "dlr", "rail"]);
-  for (const line of data.lines) types.add(typeOf(line.id));
-  for (const type of types) {
-    const id = `tube-${type}`;
-    if (map.hasImage(id)) continue;
-    try {
-      map.addImage(id, await svgToImage(iconSvgFor(type), 48), { pixelRatio: 2 });
-    } catch {
-      // Leave that network on the grey fallback.
+  const iconImageExpr = (): unknown => {
+    const expr: unknown[] = ["match", ["get", "badgeKey"]];
+    for (const key of badgeKeys) {
+      const imageId = `tube-badge-${key}`;
+      if (map.hasImage(imageId)) expr.push(key, imageId);
     }
-  }
-
-  // A match expression needs at least one label/value pair; with none it is
-  // invalid and MapLibre silently declines to add the layer. Every line id
-  // needs its own pair, even though they share a type image: the expression
-  // keys on the station's primary line, not on its network.
-  const iconImage = (): unknown => {
-    const expr: unknown[] = ["match", ["get", "primary"]];
-    const seen = new Set<string>();
-    for (const line of data.lines) {
-      const image = `tube-${typeOf(line.id)}`;
-      if (seen.has(line.id) || !map.hasImage(image)) continue;
-      seen.add(line.id);
-      expr.push(line.id, image);
-    }
-    if (expr.length === 3) return UNKNOWN;
-    expr.push(UNKNOWN);
+    if (expr.length === 2) return UNKNOWN_BADGE;
+    expr.push(UNKNOWN_BADGE);
     return expr;
   };
 
+  map.addLayer({
+    id: PEDESTAL,
+    type: "circle",
+    source: SOURCE,
+    minzoom: 12.8,
+    paint: {
+      "circle-color": "#FFE066",
+      "circle-opacity": 0.34,
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 12.8, 12, 16, 20],
+      "circle-stroke-color": TFL_BLUE,
+      "circle-stroke-opacity": 0.25,
+      "circle-stroke-width": 1.5,
+    },
+  });
+
   const icons: SymbolLayerSpecification = {
-    id: ICONS,
+    id: TUBE_ICONS_LAYER,
     type: "symbol",
     source: SOURCE,
-    // Hidden at the city overview so the pins own it; landmarks surface as the
-    // reader zooms in.
-    //
-    // allow-overlap is on and that is deliberate: MapLibre places symbols in a
-    // single global pass (viewport y-order, every layer together), so with
-    // collision on the basemap's shop icons and street labels cull our
-    // roundels first — in the Docklands run, twelve DLR stations rendered as
-    // zero roundels. Two neighbouring roundels touching is the honest
-    // condition (the stations really are that close); a landmark that vanishes
-    // is not.
-    minzoom: 11.5,
+    minzoom: 11.2,
     layout: {
-      "icon-image": iconImage() as never,
-      // A touch larger than a basemap POI: the roundel is a landmark and the
-      // station name sits under it.
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 11.5, 0.7, 14, 0.95, 17, 1.25],
+      "icon-image": iconImageExpr() as never,
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 11.2, 0.56, 13.5, 0.78, 16.5, 1.0],
       "icon-allow-overlap": true,
       "icon-ignore-placement": true,
     },
@@ -230,30 +308,27 @@ export async function addTubeLayers(map: MLMap, data: TubeData): Promise<void> {
   map.addLayer(icons);
 
   const labels: SymbolLayerSpecification = {
-    id: LABELS,
+    id: TUBE_LABELS_LAYER,
     type: "symbol",
     source: SOURCE,
-    minzoom: 13,
+    minzoom: 12.8,
     layout: {
       "text-field": ["get", "name"],
-      "text-size": ["interpolate", ["linear"], ["zoom"], 13, 12, 17, 15],
-      "text-offset": [0, 1.35],
+      "text-font": ["Noto Sans Bold"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 12.8, 11.5, 17, 14.5],
+      "text-offset": [0, 1.55],
       "text-anchor": "top",
-      // The name is the point of the mark, so it always draws, even when two
-      // stations are close. The halo keeps overlapping names legible.
-      "text-allow-overlap": true,
-      "text-ignore-placement": true,
-      "text-padding": 2,
+      "text-allow-overlap": false,
+      "text-optional": true,
+      "text-padding": 3,
     },
     paint: {
-      "text-color": "#3b2f1d",
-      "text-halo-color": "#fff7e8",
-      "text-halo-width": 2,
+      "text-color": TFL_BLUE,
+      "text-halo-color": "#FFFFFF",
+      "text-halo-width": 2.8,
     },
   };
   map.addLayer(labels);
 
-  // Paint above every basemap layer: zoomed in, the station mark and its name
-  // are the thing the reader is looking for.
   raiseLandmarks(map);
 }
