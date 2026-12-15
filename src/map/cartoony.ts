@@ -67,10 +67,10 @@ const FILLS: Record<string, Paints> = {
   landcover_wood: { "fill-color": ramp("#7AD862", "#5FC94A") },
   landcover_sand: { "fill-color": "#FFE79E" },
   landcover_ice: { "fill-color": "#E6F6FF" },
-  water: { "fill-color": ramp("#66C9FF", "#4DBEFA") },
-  waterway_river: { "line-color": ramp("#66C9FF", "#4DBEFA") },
-  waterway_other: { "line-color": ramp("#66C9FF", "#4DBEFA") },
-  waterway_tunnel: { "line-color": "#8CD7FF" },
+  water: { "fill-color": ramp("#C4ECFF", "#ADE3FF") },
+  waterway_river: { "line-color": ramp("#C4ECFF", "#ADE3FF") },
+  waterway_other: { "line-color": ramp("#C4ECFF", "#ADE3FF") },
+  waterway_tunnel: { "line-color": "#D9F3FF" },
   building: {
     "fill-color": "#EFE6D2",
     "fill-outline-color": "#DCCEB2",
@@ -152,9 +152,9 @@ const LABELS: Record<string, Paints> = {
   label_other: { "text-color": "#5C4938", "text-halo-color": "#FFFFFF", "text-halo-width": 2.4 },
   "highway-name-major": { "text-color": "#5C4938", "text-halo-color": "#FFFFFF", "text-halo-width": 2.2 },
   "highway-name-minor": { "text-color": "#6B5644", "text-halo-color": "#FFFFFF", "text-halo-width": 2.2 },
-  water_name_point_label: { "text-color": "#0B6FA8", "text-halo-color": "#FFFFFF", "text-halo-width": 2.2 },
-  water_name_line_label: { "text-color": "#0B6FA8", "text-halo-color": "#FFFFFF", "text-halo-width": 2.2 },
-  waterway_line_label: { "text-color": "#0B6FA8", "text-halo-color": "#FFFFFF", "text-halo-width": 2.2 },
+  water_name_point_label: { "text-color": "#3C89B5", "text-halo-color": "#FFFFFF", "text-halo-width": 2.4 },
+  water_name_line_label: { "text-color": "#3C89B5", "text-halo-color": "#FFFFFF", "text-halo-width": 2.4 },
+  waterway_line_label: { "text-color": "#3C89B5", "text-halo-color": "#FFFFFF", "text-halo-width": 2.4 },
   airport: { "text-color": "#1E3A5F", "text-halo-color": "#FFFFFF", "text-halo-width": 2.4 },
 };
 

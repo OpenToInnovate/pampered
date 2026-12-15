@@ -7,11 +7,7 @@
  */
 import type { Bbox, LonLat } from "~/lib/geo";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
-import type {
-  CircleLayerSpecification,
-  ExpressionSpecification,
-  SymbolLayerSpecification,
-} from "maplibre-gl";
+import type { ExpressionSpecification } from "maplibre-gl";
 import { applyCartoonyStyle } from "./cartoony";
 import {
   CLUSTER_SIZE,
@@ -108,11 +104,19 @@ function bboxOf(map: MLMap): Bbox {
   return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
 }
 
-function firstLabelLayer(map: MLMap): string | undefined {
-  for (const layer of map.getStyle()?.layers ?? []) {
-    if (layer.type === "symbol") return layer.id;
+const DOG_LAYER_ORDER = [
+  "pampered-clusters",
+  "pampered-cluster-count",
+  "pampered-pins",
+  "pampered-pin-labels",
+  "pampered-selected-pulse",
+  "pampered-selected-pin",
+] as const;
+
+function raiseDogLayers(map: MLMap): void {
+  for (const id of DOG_LAYER_ORDER) {
+    if (map.getLayer(id)) map.moveLayer(id);
   }
-  return undefined;
 }
 
 function pinImageExpression(
@@ -418,7 +422,6 @@ export async function createMap(
       styleReady = true;
       try {
         applyCartoonyStyle(map);
-        const before = firstLabelLayer(map);
 
         map.addSource(CLUSTER_SOURCE_ID, {
           type: "geojson",
@@ -432,7 +435,7 @@ export async function createMap(
           data: { type: "FeatureCollection", features: [] },
         });
 
-        addRouteLayers(map, before);
+        addRouteLayers(map);
 
         // Register cluster medallions
         for (const tier of ["sm", "md", "lg"] as const) {
@@ -459,12 +462,7 @@ export async function createMap(
           }),
         );
 
-        const add = (layer: CircleLayerSpecification | SymbolLayerSpecification) => {
-          if (before && map.getLayer(before)) map.addLayer(layer, before);
-          else map.addLayer(layer);
-        };
-
-        add({
+        map.addLayer({
           id: "pampered-clusters",
           type: "symbol",
           source: CLUSTER_SOURCE_ID,
@@ -479,13 +477,13 @@ export async function createMap(
               100,
               "pampered-cluster-lg",
             ],
-            "icon-size": ["step", ["get", "point_count"], 0.78, 20, 0.9, 100, 1.02],
+            "icon-size": ["step", ["get", "point_count"], 0.84, 20, 0.96, 100, 1.08],
             "icon-allow-overlap": true,
-            "icon-ignore-placement": true,
+            "icon-ignore-placement": false,
           },
         });
 
-        add({
+        map.addLayer({
           id: "pampered-cluster-count",
           type: "symbol",
           source: CLUSTER_SOURCE_ID,
@@ -504,7 +502,7 @@ export async function createMap(
           },
         });
 
-        add({
+        map.addLayer({
           id: "pampered-pins",
           type: "symbol",
           source: CLUSTER_SOURCE_ID,
@@ -512,18 +510,19 @@ export async function createMap(
           layout: {
             "icon-image": pinImageExpression(styles, false),
             "icon-anchor": "bottom",
-            "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.56, 13.5, 0.76, 17, 0.98],
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.64, 13.5, 0.84, 17, 1.04],
             "icon-allow-overlap": true,
+            "icon-ignore-placement": false,
             "icon-padding": 1,
           },
         });
 
-        add({
+        map.addLayer({
           id: "pampered-pin-labels",
           type: "symbol",
           source: CLUSTER_SOURCE_ID,
           filter: ["!", ["has", "point_count"]],
-          minzoom: 15.2,
+          minzoom: 14.8,
           layout: {
             "text-field": ["get", "name"],
             "text-font": ["Noto Sans Bold"],
@@ -610,11 +609,10 @@ export async function createMap(
       for (const s of data.stations) {
         if (s.id) stationById.set(s.id, s);
       }
-      void addTubeLayers(map, data)
+      void addTubeLayers(map, data, "pampered-clusters")
         .then(() => {
           if (destroyed) return;
-          if (map.getLayer("pampered-selected-pulse")) map.moveLayer("pampered-selected-pulse");
-          if (map.getLayer("pampered-selected-pin")) map.moveLayer("pampered-selected-pin");
+          raiseDogLayers(map);
         })
         .catch(() => undefined);
     },

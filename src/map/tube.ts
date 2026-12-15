@@ -199,13 +199,20 @@ function badgeSvgForKey(badgeKey: string): string {
   return parts.length > 1 ? interchangeSvg(parts) : iconSvgFor(parts[0] ?? "tube");
 }
 
-function raiseLandmarks(map: MLMap): void {
-  if (map.getLayer(PEDESTAL)) map.moveLayer(PEDESTAL);
-  if (map.getLayer(TUBE_ICONS_LAYER)) map.moveLayer(TUBE_ICONS_LAYER);
-  if (map.getLayer(TUBE_LABELS_LAYER)) map.moveLayer(TUBE_LABELS_LAYER);
+function placeLandmarks(map: MLMap, beforeLayer?: string): void {
+  const before = beforeLayer && map.getLayer(beforeLayer) ? beforeLayer : undefined;
+  for (const id of [PEDESTAL, TUBE_ICONS_LAYER, TUBE_LABELS_LAYER]) {
+    if (!map.getLayer(id)) continue;
+    if (before) map.moveLayer(id, before);
+    else map.moveLayer(id);
+  }
 }
 
-export async function addTubeLayers(map: MLMap, data: TubeData): Promise<void> {
+export async function addTubeLayers(
+  map: MLMap,
+  data: TubeData,
+  beforeLayer?: string,
+): Promise<void> {
   const stations = data.stations.filter(
     (s) => Number.isFinite(s.lat) && Number.isFinite(s.lon) && s.name,
   );
@@ -249,7 +256,7 @@ export async function addTubeLayers(map: MLMap, data: TubeData): Promise<void> {
   const existing = map.getSource(SOURCE) as GeoJSONSource | undefined;
   if (existing) {
     existing.setData(collection as never);
-    raiseLandmarks(map);
+    placeLandmarks(map, beforeLayer);
     return;
   }
 
@@ -278,45 +285,55 @@ export async function addTubeLayers(map: MLMap, data: TubeData): Promise<void> {
     return expr;
   };
 
-  map.addLayer({
-    id: PEDESTAL,
-    type: "circle",
-    source: SOURCE,
-    minzoom: 12.8,
-    paint: {
-      "circle-color": "#FFE066",
-      "circle-opacity": 0.34,
-      "circle-radius": ["interpolate", ["linear"], ["zoom"], 12.8, 12, 16, 20],
-      "circle-stroke-color": TFL_BLUE,
-      "circle-stroke-opacity": 0.25,
-      "circle-stroke-width": 1.5,
+  const insertBefore = beforeLayer && map.getLayer(beforeLayer) ? beforeLayer : undefined;
+
+  map.addLayer(
+    {
+      id: PEDESTAL,
+      type: "circle",
+      source: SOURCE,
+      minzoom: 14.2,
+      paint: {
+        "circle-color": "#FFE066",
+        "circle-opacity": 0.22,
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 14.2, 8, 17, 15],
+        "circle-stroke-color": TFL_BLUE,
+        "circle-stroke-opacity": 0.2,
+        "circle-stroke-width": 1.2,
+      },
     },
-  });
+    insertBefore,
+  );
 
   const icons: SymbolLayerSpecification = {
     id: TUBE_ICONS_LAYER,
     type: "symbol",
     source: SOURCE,
-    minzoom: 11.2,
+    minzoom: 13.0,
     layout: {
       "icon-image": iconImageExpr() as never,
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 11.2, 0.56, 13.5, 0.78, 16.5, 1.0],
-      "icon-allow-overlap": true,
-      "icon-ignore-placement": true,
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.36, 14.5, 0.54, 17, 0.78],
+      "icon-allow-overlap": false,
+      "icon-ignore-placement": false,
+      "icon-padding": 6,
+      "symbol-sort-key": ["*", -1, ["get", "count"]],
+    },
+    paint: {
+      "icon-opacity": ["interpolate", ["linear"], ["zoom"], 13, 0.55, 14.2, 0.88, 15.5, 1.0],
     },
   };
-  map.addLayer(icons);
+  map.addLayer(icons, insertBefore);
 
   const labels: SymbolLayerSpecification = {
     id: TUBE_LABELS_LAYER,
     type: "symbol",
     source: SOURCE,
-    minzoom: 12.8,
+    minzoom: 14.4,
     layout: {
       "text-field": ["get", "name"],
       "text-font": ["Noto Sans Bold"],
-      "text-size": ["interpolate", ["linear"], ["zoom"], 12.8, 11.5, 17, 14.5],
-      "text-offset": [0, 1.55],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 14.4, 11, 17, 13.5],
+      "text-offset": [0, 1.25],
       "text-anchor": "top",
       "text-allow-overlap": false,
       "text-optional": true,
@@ -325,10 +342,11 @@ export async function addTubeLayers(map: MLMap, data: TubeData): Promise<void> {
     paint: {
       "text-color": TFL_BLUE,
       "text-halo-color": "#FFFFFF",
-      "text-halo-width": 2.8,
+      "text-halo-width": 2.6,
+      "text-opacity": ["interpolate", ["linear"], ["zoom"], 14.4, 0.8, 15.5, 1.0],
     },
   };
-  map.addLayer(labels);
+  map.addLayer(labels, insertBefore);
 
-  raiseLandmarks(map);
+  placeLandmarks(map, beforeLayer);
 }
