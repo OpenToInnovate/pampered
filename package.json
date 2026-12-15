@@ -26,6 +26,7 @@
     "refresh:parks": "node scripts/refresh-uk-parks.mjs",
     "refresh:wikidata": "node scripts/refresh-wikidata.mjs",
     "refresh:overture": "node scripts/refresh-overture.mjs",
+    "refresh:london": "node scripts/refresh-london-food-drink.mjs",
     "refresh:all": "npm run refresh && npm run refresh:fhrs && npm run refresh:parks && npm run refresh:wikidata && npm run refresh:overture",
     "build:index": "node scripts/build-index.mjs",
     "sync": "node scripts/sync-d1.mjs",

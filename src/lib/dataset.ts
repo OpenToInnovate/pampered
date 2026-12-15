@@ -151,7 +151,7 @@ function parsePlaces(body: unknown): PlaceRecord[] {
 
 /* ------------------------------------------------------------------ caching */
 
-const CACHE_NAME = "pampered-data-v2";
+const CACHE_NAME = "pampered-data-v3";
 
 async function readFromCache(url: string): Promise<PlaceRecord[] | null> {
   if (typeof caches === "undefined" || IS_SSR) return null;

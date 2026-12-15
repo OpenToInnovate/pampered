@@ -79,6 +79,14 @@ export const SOURCE_CATALOG: readonly SourceMeta[] = [
     description: "Places directly verified by hand with notes on bowls, treats and seating.",
   },
   {
+    id: "venue-website",
+    label: "Venue Official Website",
+    short: "Venue website",
+    licence: "Public website",
+    url: "/about#sources",
+    description: "Dog-friendly policy confirmed directly on the venue's own public website with a quoted snippet.",
+  },
+  {
     id: "manual",
     label: "Visitor reports (pending check)",
     short: "Not checked yet",
@@ -196,6 +204,16 @@ export function sourceLinksFor(place: PlaceRecord): SourceLink[] {
       href: `https://explore.overturemaps.org/#16/${place.lat.toFixed(5)}/${place.lon.toFixed(5)}`,
       licence: "CC-BY 4.0",
       kind: place.source === "overture" ? "primary" : "enrichment",
+    });
+  }
+
+  if (place.sourceUrl && place.extraSources?.includes("venue-website")) {
+    links.push({
+      id: "venue-website",
+      label: "Venue dog policy",
+      sublabel: "Confirmed on official site",
+      href: place.sourceUrl,
+      kind: "enrichment",
     });
   }
 

@@ -416,6 +416,8 @@ async function main() {
     overtureAdded: 0,
     overtureEnriched: 0,
     overtureClosedSkipped: 0,
+    discoveredLondonAdded: 0,
+    discoveredLondonEnriched: 0,
     areaHintsAdded: 0,
     curated: 0,
     manual: 0,
@@ -698,6 +700,128 @@ async function main() {
     }
   }
 
+  // ---- Discovered London Food & Drink (Overture + Official Venue Websites) ----
+  const discoveredLondon = await readJsonSafe(
+    join(ROOT, "data", "discovered", "london-food-drink.json"),
+  );
+  if (discoveredLondon?.items) {
+    const GENERIC_HUB_RE =
+      /^\/(?:pubs-near-me|find-a-pub|find-us|our-pubs|food-drink|store-locator)\/?$/i;
+    const isLowQualityEvidence = (website, evidenceUrl) => {
+      if (!evidenceUrl) return false;
+      try {
+        const ev = new URL(evidenceUrl);
+        if (/(?:^|\.)bigreddirectory\.com$/i.test(ev.hostname)) return true;
+        if (GENERIC_HUB_RE.test(ev.pathname) && website) {
+          const orig = new URL(website);
+          return (
+            orig.hostname !== ev.hostname ||
+            orig.pathname.replace(/\/+$/, "") !== ev.pathname.replace(/\/+$/, "")
+          );
+        }
+      } catch {
+        return false;
+      }
+      return false;
+    };
+
+    for (const item of discoveredLondon.items) {
+      if (isLowQualityEvidence(item.website, item.evidenceUrl)) continue;
+      const noteLine = item.evidenceSnippet
+        ? `Venue website states: "${item.evidenceSnippet}" (checked ${item.checkedDate ?? builtAt.slice(0, 10)})`
+        : null;
+      const candidates = grid.nearby(item.lat, item.lon);
+      const match =
+        (item.overtureId?.startsWith("osm:") ? byIdentity.get(item.overtureId) : null) ??
+        findDuplicateMatch(item, candidates, { radiusM: 100 });
+
+      if (match) {
+        mergeEnrichment(
+          match,
+          {
+            selection: "food-drink",
+            overture_id: item.overtureId?.startsWith("osm:") ? null : item.overtureId,
+            phone: item.phone,
+            website: item.website,
+            street: item.street,
+            city: item.city,
+            postcode: item.postcode,
+            brand: item.brand,
+            fhrs_id: item.fhrsId ?? null,
+            fhrs_rating: item.fhrsRating ?? null,
+            fhrs_date: item.fhrsDate ?? null,
+            dog_water: item.dogWater ?? null,
+            dog_treats: item.dogTreats ?? null,
+            dog_menu: item.dogMenu ?? null,
+            source_url: item.evidenceUrl ?? null,
+            notes: noteLine,
+          },
+          "venue-website",
+        );
+        if (item.fhrsId && !match.extra_sources.includes("fhrs")) {
+          match.extra_sources.push("fhrs");
+        }
+        stats.discoveredLondonEnriched++;
+        continue;
+      }
+
+      const id = `ov:${item.overtureId}`;
+      if (byIdentity.has(id)) continue;
+      const extraSources = ["venue-website"];
+      if (item.fhrsId) extraSources.push("fhrs");
+      const row = {
+        id,
+        source: "overture",
+        verified: false,
+        name: item.name,
+        selections: ["food-drink"],
+        primary: "food-drink",
+        lat: item.lat,
+        lon: item.lon,
+        street: item.street ?? null,
+        city: item.city ?? "London",
+        area_hint: null,
+        region: null,
+        postcode: item.postcode ?? null,
+        phone: item.phone ?? null,
+        website: item.website ?? null,
+        instagram: null,
+        image: null,
+        description: null,
+        email: null,
+        facebook: null,
+        wikipedia: null,
+        wikidata: null,
+        mapillary: null,
+        panoramax: null,
+        toilets: null,
+        operator: null,
+        brand: item.brand ?? null,
+        opening_hours: null,
+        dog_policy: item.dogPolicy ?? "yes",
+        dog_conditional: null,
+        dog_water: item.dogWater ?? null,
+        dog_treats: item.dogTreats ?? null,
+        dog_menu: item.dogMenu ?? null,
+        fhrs_id: item.fhrsId ?? null,
+        fhrs_rating: item.fhrsRating ?? null,
+        fhrs_date: item.fhrsDate ?? null,
+        overture_id: item.overtureId,
+        source_url: item.evidenceUrl ?? null,
+        extra_sources: extraSources,
+        notes: noteLine,
+        provenance: `overture:${discoveredLondon.release ?? "latest"} + website:${item.evidenceUrl ?? item.website} @ ${item.checkedDate ?? builtAt.slice(0, 10)}`,
+        osm_updated: null,
+        checked_on: null,
+        created_at: "",
+        updated_at: builtAt,
+      };
+      byIdentity.set(id, row);
+      grid.add(row);
+      stats.discoveredLondonAdded++;
+    }
+  }
+
   // ---- Curated ----
   const curated = await loadCuratedPlaces();
   for (const place of curated) {
@@ -777,6 +901,11 @@ async function main() {
   if (stats.overtureAdded || stats.overtureEnriched || stats.overtureClosedSkipped) {
     log(
       `  Overture Maps: +${stats.overtureAdded} new, ${stats.overtureEnriched} matched/enriched, ${stats.overtureClosedSkipped} stale closed skipped`,
+    );
+  }
+  if (stats.discoveredLondonAdded || stats.discoveredLondonEnriched) {
+    log(
+      `  Discovered London websites: +${stats.discoveredLondonAdded} new, ${stats.discoveredLondonEnriched} enriched`,
     );
   }
   if (stats.areaHintsAdded) log(`  Area hints: added to ${stats.areaHintsAdded} places`);

@@ -149,6 +149,14 @@ const DETAIL_ONLY_FIELDS = new Set([
   "dogTreats",
   "dogMenu",
   "dogConditional",
+  "overtureId",
+  "fhrsDate",
+  "wikipedia",
+  "wikidata",
+  "mapillary",
+  "panoramax",
+  "instagram",
+  "facebook",
 ]);
 
 function toListRecord(rec) {

@@ -230,6 +230,10 @@ const BACKFILL_FIELDS = [
   "instagram",
   "facebook",
   "email",
+  "dog_water",
+  "dog_treats",
+  "dog_menu",
+  "notes",
 ];
 
 /**
