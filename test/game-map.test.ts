@@ -27,6 +27,17 @@ describe("game-pins", () => {
     expect(selected).toContain('fill="#FFD23F"');
   });
 
+  it("renders Creature Comforts light-purple themed pin with plum outline and glyph", () => {
+    const cc = gamePinSvg("#E8D5FF", "cross", {
+      iconColour: "#4A1D7A",
+      outlineColour: "#4A1D7A",
+      starred: true,
+    });
+    expect(cc).toContain('fill="#E8D5FF"');
+    expect(cc).toContain('stroke="#4A1D7A"');
+    expect(cc).toContain('fill="#FFD23F"');
+  });
+
   it("falls back safely on invalid hex colours or unknown icons", () => {
     const svg = gamePinSvg("not-a-colour", "nonexistent");
     expect(svg).toContain('fill="#21768B"');

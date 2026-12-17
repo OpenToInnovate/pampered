@@ -167,11 +167,11 @@ export default function Home() {
   });
 
   const places = createMemo<PlaceRecord[]>(() => result().places);
+  const allMatched = createMemo<PlaceRecord[]>(() => result().allPlaces);
   const counts = createMemo<Record<string, number>>(() => result().counts);
-  const sourceCounts = createMemo<Record<string, number>>(() => result().sourceCounts);
 
   const mapPlaces = createMemo<MapPlace[]>(() =>
-    places().map((p) => ({
+    allMatched().map((p) => ({
       id: p.id,
       name: p.name,
       lat: p.lat,
@@ -179,6 +179,7 @@ export default function Home() {
       primary: p.primary,
       selections: p.selections,
       featured: Boolean(p.dogWater || p.dogTreats || p.dogMenu || p.verified),
+      vetProvider: p.vetProvider ?? null,
     })),
   );
 
@@ -220,7 +221,7 @@ export default function Home() {
 
   const selectedId = createMemo(() => view().place);
   const selectedPlace = createMemo<PlaceRecord | null>(
-    () => places().find((p) => p.id === selectedId()) ?? null,
+    () => allMatched().find((p) => p.id === selectedId()) ?? null,
   );
 
   const directionsTarget = createMemo<PlaceRecord | null>(() => {
@@ -289,16 +290,6 @@ export default function Home() {
   const onToggle = (id: string) => {
     const sel = toggleSelection(view().sel, id, KNOWN_IDS);
     commit({ ...currentView(), sel, place: null }, false);
-  };
-
-  const onToggleSource = (id: string) => {
-    const cur = view().src;
-    const next = cur.includes(id) ? cur.filter((s) => s !== id) : [...cur, id];
-    commit({ ...currentView(), src: next, place: null }, false);
-  };
-
-  const onClearSources = () => {
-    commit({ ...currentView(), src: [], place: null }, false);
   };
 
   const onTogglePolicy = (p: Exclude<PolicyFilter, null>) => {
@@ -559,77 +550,24 @@ export default function Home() {
     onCleanup(() => navigator.geolocation.clearWatch(watchId));
   });
 
-  const [shared, setShared] = createSignal(false);
-  let sharedTimer: ReturnType<typeof setTimeout> | undefined;
-  const onShare = async () => {
-    clearTimeout(sharedTimer);
-    const url = `${window.location.origin}${window.location.pathname}${location.search}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setShared(true);
-    } catch {
-      const answer = window.prompt("Copy this link to share this view:", url);
-      if (answer != null) setShared(true);
-      else return;
-    }
-    sharedTimer = setTimeout(() => setShared(false), 2000);
-  };
-
   const activeFilterCount = createMemo(() => {
     const v = view();
     return (
       (v.openNow ? 1 : 0) +
       (v.policy ? 1 : 0) +
-      (v.near ? 1 : 0) +
-      (v.order === "near" && !v.near ? 1 : 0) +
-      v.src.length
+      (v.order === "near" ? 1 : 0) +
+      (myVet() ? 1 : 0)
     );
   });
 
   const resetFilters = () => {
     setLocateError(null);
+    setMyVet(null);
     commit(
       { ...currentView(), openNow: false, policy: null, near: null, radius: null, src: [], order: "name", place: null },
       false,
     );
   };
-
-  const desktopTools = () => (
-    <>
-      <button
-        type="button"
-        class="btn open-toggle"
-        aria-pressed={activeFilterCount() > 0}
-        onClick={() => setFilterOpen(true)}
-      >
-        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <line x1="4" y1="6" x2="20" y2="6" />
-          <line x1="7" y1="12" x2="17" y2="12" />
-          <line x1="10" y1="18" x2="14" y2="18" />
-        </svg>
-        <span>Filters</span>
-        <Show when={activeFilterCount() > 0}>
-          <span class="pill pill-good">{activeFilterCount()}</span>
-        </Show>
-      </button>
-      <button
-        type="button"
-        class="btn btn-icon share-btn"
-        aria-label="Copy a link to this view"
-        title="Copy a link to this view"
-        onClick={onShare}
-      >
-        <Show
-          when={shared()}
-          fallback={
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
-          }
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
-        </Show>
-      </button>
-    </>
-  );
 
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -727,22 +665,48 @@ export default function Home() {
           <div class="finder-overlay">
             <SearchBar value={view().q} onSearch={onSearch} />
             <SelectionChips chips={chips()} onToggle={onToggle} />
-            <div class="row finder-tools">
+            <div class="row finder-tools" role="group" aria-label="Quick filters">
               <button
                 type="button"
-                class="btn near-me"
-                aria-label={view().near ? "Clear nearby search" : "Search near me"}
-                aria-pressed={!!view().near}
-                disabled={locating()}
-                onClick={() => (view().near ? clearNear() : onNearMe())}
+                class="btn quick-pill"
+                aria-pressed={view().openNow}
+                onClick={onToggleOpen}
               >
-                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="3" />
-                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-                </svg>
-                {locating() ? "Locating…" : view().near ? "Nearby ✓" : "Nearby"}
+                <span class="filter-dot" classList={{ "filter-dot-good": view().openNow }} aria-hidden="true" />
+                Open now
               </button>
-              {desktopTools()}
+              <button
+                type="button"
+                class="btn quick-pill"
+                aria-pressed={view().policy === "inside"}
+                onClick={() => onTogglePolicy("inside")}
+              >
+                Dogs inside
+              </button>
+              <button
+                type="button"
+                class="btn quick-pill"
+                aria-pressed={view().policy === "off_leash"}
+                onClick={() => onTogglePolicy("off_leash")}
+              >
+                Off-lead
+              </button>
+              <button
+                type="button"
+                class="btn quick-pill open-toggle desktop-only-filter"
+                aria-pressed={activeFilterCount() > 0}
+                onClick={() => setFilterOpen(true)}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <line x1="4" y1="6" x2="20" y2="6" />
+                  <line x1="7" y1="12" x2="17" y2="12" />
+                  <line x1="10" y1="18" x2="14" y2="18" />
+                </svg>
+                <span>Filters</span>
+                <Show when={activeFilterCount() > 0}>
+                  <span class="pill pill-good">{activeFilterCount()}</span>
+                </Show>
+              </button>
             </div>
           </div>
         </Show>
@@ -952,11 +916,7 @@ export default function Home() {
         openNow={view().openNow}
         policy={view().policy}
         order={view().order}
-        near={!!view().near}
-        locating={locating()}
-        activeSources={view().src}
-        sourceCounts={sourceCounts()}
-        shared={shared()}
+        hasVet={!!myVet()}
         vetPicker={
           <VetPicker
             registry={vetRegistry.registry()}
@@ -971,24 +931,17 @@ export default function Home() {
         onToggleOpen={onToggleOpen}
         onTogglePolicy={onTogglePolicy}
         onOrder={onOrder}
-        onNear={() => (view().near ? clearNear() : onNearMe())}
-        onToggleSource={onToggleSource}
-        onClearSources={onClearSources}
         onResetAll={resetFilters}
-        onShare={onShare}
       />
       <SearchOverlay
         open={searchOpen()}
         query={view().q}
         chips={chips()}
         places={records() ?? []}
-        activeSources={view().src}
-        sourceCounts={sourceCounts()}
         near={!!view().near}
         locating={locating()}
         onClose={() => setSearchOpen(false)}
         onToggle={(id) => onToggle(id)}
-        onToggleSource={onToggleSource}
         onSearch={(q) => onSearch(q)}
         onSelectPlace={(id) => onSelect(id)}
         onNear={() => (view().near ? clearNear() : onNearMe())}

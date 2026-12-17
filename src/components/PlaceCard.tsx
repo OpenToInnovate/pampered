@@ -74,7 +74,11 @@ export default function PlaceCard(props: {
           onClick={() => props.onSelect(p().id)}
         >
           <span class="row place-card-top">
-            <span class="place-card-icon" style={{ "--chip-colour": colour() }}>
+            <span
+              class="place-card-icon"
+              classList={{ "cc-brand-badge": p().vetProvider === "creature-comforts" }}
+              style={{ "--chip-colour": colour() }}
+            >
               <SelectionIcon name={icon()} size={16} />
             </span>
             <strong class="place-card-name">{displayName()}</strong>

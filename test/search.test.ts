@@ -113,10 +113,12 @@ describe("searchPlaces", () => {
     expect(r.total).toBe(4);
   });
 
-  it("honours the limit but reports the true total", () => {
+  it("honours the limit for drawer results while returning all matched places for the map", () => {
     const r = searchPlaces(ALL, { bbox: GB, selections: [], limit: 1 });
     expect(r.places).toHaveLength(1);
+    expect(r.allPlaces).toHaveLength(4);
     expect(r.total).toBe(4);
+    expect(r.truncated).toBe(true);
   });
 
   it("does not mutate the records it was given", () => {

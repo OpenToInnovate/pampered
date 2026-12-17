@@ -52,6 +52,8 @@ export interface PinFeature {
     name: string | null;
     /** True when the venue has confirmed perks (water bowl, treats, dog menu, verified). */
     featured?: boolean;
+    /** Vet provider brand id when present (e.g. `creature-comforts`). */
+    vetProvider?: string | null;
   };
   geometry: { type: "Point"; coordinates: LonLat };
 }
@@ -132,7 +134,12 @@ function pinImageExpression(
     const expr: unknown[] = ["match", ["get", "primary"]];
     for (const s of styles) expr.push(s.id, `pampered-pin-${s.id}-sel`);
     expr.push("pampered-pin-unknown-sel");
-    return expr as unknown as ExpressionSpecification;
+    return [
+      "case",
+      ["==", ["get", "vetProvider"], "creature-comforts"],
+      "pampered-pin-cc-sel",
+      expr,
+    ] as unknown as ExpressionSpecification;
   }
   const regular: unknown[] = ["match", ["get", "primary"]];
   const starred: unknown[] = ["match", ["get", "primary"]];
@@ -144,6 +151,8 @@ function pinImageExpression(
   starred.push("pampered-pin-unknown-star");
   return [
     "case",
+    ["==", ["get", "vetProvider"], "creature-comforts"],
+    "pampered-pin-cc",
     ["boolean", ["get", "featured"], false],
     starred,
     regular,
@@ -395,7 +404,7 @@ export async function createMap(
     id: string,
     colour: string,
     icon: string,
-    opts?: { selected?: boolean; starred?: boolean },
+    opts?: { selected?: boolean; starred?: boolean; iconColour?: string; outlineColour?: string },
   ) => {
     if (map.hasImage(id)) return;
     try {
@@ -446,10 +455,20 @@ export async function createMap(
           }
         }
 
-        // Register cartoon game pins + perk stars + selected hero pins
+        // Register cartoon game pins + perk stars + selected hero pins + Creature Comforts brand pins
         await registerPinSprite("pampered-pin-unknown", "#6B7280", "paw");
         await registerPinSprite("pampered-pin-unknown-star", "#6B7280", "paw", { starred: true });
         await registerPinSprite("pampered-pin-unknown-sel", "#6B7280", "paw", { selected: true });
+        await registerPinSprite("pampered-pin-cc", "#E8D5FF", "cross", {
+          iconColour: "#4A1D7A",
+          outlineColour: "#4A1D7A",
+          starred: true,
+        });
+        await registerPinSprite("pampered-pin-cc-sel", "#E8D5FF", "cross", {
+          iconColour: "#4A1D7A",
+          outlineColour: "#4A1D7A",
+          selected: true,
+        });
 
         await Promise.all(
           styles.flatMap((s) => {
@@ -682,6 +701,7 @@ export function toPinFeatures(
     primary: string | null;
     selections: string[];
     featured?: boolean;
+    vetProvider?: string | null;
   }[],
   fallbackPrimary: (ids: readonly string[]) => string | null,
 ): PinFeature[] {
@@ -691,7 +711,13 @@ export function toPinFeatures(
       const primary = p.primary ?? fallbackPrimary(p.selections) ?? "unknown";
       return {
         type: "Feature" as const,
-        properties: { id: p.id, primary, name: p.name, featured: !!p.featured },
+        properties: {
+          id: p.id,
+          primary,
+          name: p.name,
+          featured: !!p.featured,
+          vetProvider: p.vetProvider ?? null,
+        },
         geometry: { type: "Point" as const, coordinates: [p.lon, p.lat] as LonLat },
       };
     });

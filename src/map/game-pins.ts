@@ -20,11 +20,12 @@ const CLUSTER_COLOURS: Record<ClusterTier, { fill: string; rim: string }> = {
   lg: { fill: "#8247E5", rim: "#B185FF" },
 };
 
-function renderGlyphSvg(iconName: string): string {
+function renderGlyphSvg(iconName: string, iconColour = "#FFFFFF"): string {
   const def = getIconDef(iconName);
-  const fillPath = def.fill ? `<path d="${def.fill}" fill="#FFFFFF" stroke="none"/>` : "";
+  const safeColour = HEX.test(iconColour) ? iconColour : "#FFFFFF";
+  const fillPath = def.fill ? `<path d="${def.fill}" fill="${safeColour}" stroke="none"/>` : "";
   const strokePath = def.stroke
-    ? `<path d="${def.stroke}" fill="none" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`
+    ? `<path d="${def.stroke}" fill="none" stroke="${safeColour}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`
     : "";
   // 24x24 icon box scaled 1.25x -> 30x30 centered around (38, 35)
   return `<g transform="translate(23, 20) scale(1.25)">${fillPath}${strokePath}</g>`;
@@ -38,9 +39,11 @@ function renderGlyphSvg(iconName: string): string {
 export function gamePinSvg(
   colour: string,
   iconName: string,
-  opts?: { selected?: boolean; starred?: boolean },
+  opts?: { selected?: boolean; starred?: boolean; iconColour?: string; outlineColour?: string },
 ): string {
   const fill = HEX.test(colour) ? colour : "#21768B";
+  const outline = opts?.outlineColour && HEX.test(opts.outlineColour) ? opts.outlineColour : INK;
+  const iconColour = opts?.iconColour && HEX.test(opts.iconColour) ? opts.iconColour : "#FFFFFF";
   const selected = !!opts?.selected;
   const starred = !!opts?.starred;
   const bodyPath = "M38 82 C38 82 14 58 14 36 A24 24 0 1 1 62 36 C62 58 38 82 38 82 Z";
@@ -51,14 +54,14 @@ export function gamePinSvg(
 
   const starBadge = starred
     ? `<g transform="translate(59, 17)">
-        <circle cx="0" cy="0" r="10.5" fill="${GOLD}" stroke="${INK}" stroke-width="2.4"/>
+        <circle cx="0" cy="0" r="10.5" fill="${GOLD}" stroke="${outline}" stroke-width="2.4"/>
         <path d="M0-5.6 L1.7-1.7 L5.8 0 L1.7 1.7 L0 5.6 L-1.7 1.7 L-5.8 0 L-1.7-1.7 Z" fill="#FFFFFF"/>
       </g>`
     : "";
 
   const crownStar = selected
     ? `<g transform="translate(38, 9)">
-        <path d="M0-7.5 L2.2-2.2 L7.8-1.7 L3.4 2 L4.8 7.5 L0 4.4 L-4.8 7.5 L-3.4 2 L-7.8-1.7 L-2.2-2.2 Z" fill="${GOLD}" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M0-7.5 L2.2-2.2 L7.8-1.7 L3.4 2 L4.8 7.5 L0 4.4 L-4.8 7.5 L-3.4 2 L-7.8-1.7 L-2.2-2.2 Z" fill="${GOLD}" stroke="${outline}" stroke-width="2" stroke-linejoin="round"/>
       </g>`
     : "";
 
@@ -66,9 +69,9 @@ export function gamePinSvg(
   <ellipse cx="38" cy="86" rx="${selected ? 18 : 14}" ry="${selected ? 5 : 4}" fill="rgba(44,32,24,0.26)"/>
   ${aura}
   <path d="${bodyPath}" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="8" stroke-linejoin="round"/>
-  <path d="${bodyPath}" fill="${fill}" stroke="${INK}" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="${bodyPath}" fill="${fill}" stroke="${outline}" stroke-width="3.2" stroke-linejoin="round"/>
   <path d="M22 28 A17 17 0 0 1 45 19" fill="none" stroke="rgba(255,255,255,0.34)" stroke-width="3.5" stroke-linecap="round"/>
-  ${renderGlyphSvg(iconName)}
+  ${renderGlyphSvg(iconName, iconColour)}
   ${starBadge}
   ${crownStar}
 </svg>`;

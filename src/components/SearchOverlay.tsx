@@ -10,20 +10,16 @@ import { colourOf, dogPolicyLabel, regions, selection } from "~/content/selectio
 import { displayPlaceName } from "~/lib/format";
 import type { ChipSelection } from "~/components/SelectionChips";
 import type { PlaceRecord } from "~/lib/search";
-import { SOURCE_CATALOG } from "~/lib/sources";
 
 export default function SearchOverlay(props: {
   open: boolean;
   query: string;
   chips: ChipSelection[];
   places: PlaceRecord[];
-  activeSources: readonly string[];
-  sourceCounts: Record<string, number>;
   near: boolean;
   locating: boolean;
   onClose: () => void;
   onToggle: (id: string) => void;
-  onToggleSource: (id: string) => void;
   onSearch: (q: string) => void;
   onSelectPlace: (id: string) => void;
   onNear: () => void;
@@ -204,36 +200,6 @@ export default function SearchOverlay(props: {
               )}
             </For>
           </div>
-
-          <details class="filter-sources-details" style={{ "margin-top": "18px" }}>
-            <summary class="overlay-title" style={{ margin: 0, cursor: "pointer" }}>
-              Filter by data source
-            </summary>
-            <div class="overlay-cities" style={{ "margin-top": "8px" }}>
-              <For each={SOURCE_CATALOG}>
-                {(src) => {
-                  const active = () => props.activeSources.includes(src.id);
-                  const count = () => props.sourceCounts[src.id];
-                  return (
-                    <Show when={active() || count() == null || count()! > 0 || src.id === "natural-england"}>
-                      <button
-                        type="button"
-                        class="chip chip-sm"
-                        classList={{ "chip-active": active() }}
-                        aria-pressed={active()}
-                        onClick={() => props.onToggleSource(src.id)}
-                      >
-                        <span>{src.short}</span>
-                        <Show when={count() != null && count()! > 0}>
-                          <span class="chip-count">{count()}</span>
-                        </Show>
-                      </button>
-                    </Show>
-                  );
-                }}
-              </For>
-            </div>
-          </details>
 
           <Show when={props.onSuggestPlace}>
             <div style={{ "margin-top": "18px" }}>

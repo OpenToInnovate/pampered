@@ -127,12 +127,14 @@ export function matchesPolicyFilter(policy: string | undefined, filter: PolicyFi
 
 export interface SearchResult {
   places: PlaceRecord[];
+  /** Every matching record in the viewport (uncapped by drawer `limit`) for map clustering. */
+  allPlaces: PlaceRecord[];
   total: number;
   /** Counts per selection before the selection filter. */
   counts: Record<string, number>;
   /** Counts per source (primary + extraSources) before the source filter. */
   sourceCounts: Record<string, number>;
-  /** True when the viewport held more records than the cap and the counts are a floor. */
+  /** True when the viewport held more records than the drawer list cap. */
   truncated: boolean;
 }
 
@@ -158,17 +160,9 @@ export function searchPlaces(
   const counts: Record<string, number> = {};
   const sourceCounts: Record<string, number> = {};
   const scored: { rec: PlaceRecord; distance: number | null }[] = [];
-  let scanned = 0;
-  let truncated = false;
 
   for (const rec of records) {
     if (rec.lat < minLat || rec.lat > maxLat || rec.lon < minLon || rec.lon > maxLon) continue;
-
-    scanned++;
-    if (scanned > 5000) {
-      truncated = true;
-      break;
-    }
 
     if (terms.length && !matchesTerms(rec, terms)) continue;
     if (params.openNow && !isOpenNow(rec.openingHours)) continue;
@@ -215,14 +209,17 @@ export function searchPlaces(
     return (a.rec.id ?? "").localeCompare(b.rec.id ?? "");
   });
 
+  const mapped = scored.map(({ rec, distance }) =>
+    distance === undefined ? rec : { ...rec, distance },
+  );
+
   return {
-    places: scored.slice(0, limit).map(({ rec, distance }) =>
-      distance === undefined ? rec : { ...rec, distance },
-    ),
+    places: mapped.slice(0, limit),
+    allPlaces: mapped,
     total: scored.length,
     counts,
     sourceCounts,
-    truncated,
+    truncated: scored.length > limit,
   };
 }
 

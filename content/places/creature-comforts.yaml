@@ -1,0 +1,343 @@
+# Open Creature Comforts Vets clinics imported from official location JSON-LD schemas.
+# Regenerate with `npm run refresh:cc`. Upcoming waitlist-only towns are omitted until an address is published.
+
+version: 1
+places:
+  - id: creature-comforts-balham
+    name: Creature Comforts Vets Balham
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.445764
+    lon: -0.15102
+    street: 128 Balham High Rd
+    city: London
+    postcode: SW12 9AA
+    phone: 020 3039 3079
+    website: https://www.creaturecomforts.co.uk/locations/balham
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-barnet
+    name: Creature Comforts Vets Barnet
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.657163
+    lon: -0.201371
+    street: 204 High Street
+    city: Barnet
+    postcode: EN5 5SZ
+    phone: 020 3011 1377
+    website: https://www.creaturecomforts.co.uk/locations/barnet
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00; Su 10:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-beaconsfield
+    name: Creature Comforts Vets Beaconsfield
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.613049
+    lon: -0.647202
+    street: 6-7 The Broadway, Penn Road
+    city: Beaconsfield
+    postcode: HP9 2PD
+    phone: 020 3011 2317
+    website: https://www.creaturecomforts.co.uk/locations/beaconsfield
+    operator: Creature Comforts
+    brand: Creature Comforts
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-beckenham
+    name: Creature Comforts Vets Beckenham
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.406577
+    lon: -0.028101
+    street: 141 High Street
+    city: Beckenham
+    postcode: BR3 1BX
+    phone: 020 3011 5953
+    website: https://www.creaturecomforts.co.uk/locations/beckenham
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00; Su 10:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-blackheath
+    name: Creature Comforts Vets Blackheath
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.465336
+    lon: 0.009382
+    street: 15 Blackheath Village, Blackheath
+    city: London
+    postcode: SE3 9LA
+    phone: 020 3011 0641
+    website: https://www.creaturecomforts.co.uk/locations/blackheath
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-chelsea
+    name: Creature Comforts Vets Chelsea
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.487446
+    lon: -0.17834
+    street: 281 Fulham Road
+    city: London
+    postcode: SW10 9PZ
+    phone: 020 3039 3953
+    website: https://www.creaturecomforts.co.uk/locations/chelsea
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-chiswick
+    name: Creature Comforts Vets Chiswick
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.492812
+    lon: -0.264005
+    street: 376 Chiswick High Road
+    city: Chiswick
+    postcode: W4 5TF
+    phone: 020 3011 1029
+    website: https://www.creaturecomforts.co.uk/locations/chiswick
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-clapham-junction
+    name: Creature Comforts Vets Clapham Junction
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.463826
+    lon: -0.166783
+    street: 299-301 Lavender Hill
+    city: Battersea
+    postcode: SW11 1LN
+    phone: 020 3011 2859
+    website: https://www.creaturecomforts.co.uk/locations/clapham-junction
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-mill-hill
+    name: Creature Comforts Vets Mill Hill
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.615707
+    lon: -0.245637
+    street: 97-101 The Broadway, Mill Hill
+    city: London
+    postcode: NW7 3TG
+    phone: 020 3039 3102
+    website: https://www.creaturecomforts.co.uk/locations/mill-hill
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00; Su 10:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-muswell-hill
+    name: Creature Comforts Vets Muswell Hill
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.590853
+    lon: -0.142578
+    street: 190 Muswell Hill Broadway
+    city: London
+    postcode: N10 3SA
+    phone: 020 3011 1472
+    website: https://www.creaturecomforts.co.uk/locations/muswell-hill
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-notting-hill
+    name: Creature Comforts Vets Notting Hill
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.51404
+    lon: -0.20093
+    street: 241 Westbourne Grove
+    city: London
+    postcode: W11 2SE
+    phone: 020 7871 8471
+    website: https://www.creaturecomforts.co.uk/locations/notting-hill
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00; Su 10:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-putney
+    name: Creature Comforts Vets Putney
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.464477
+    lon: -0.212948
+    street: 212 Putney Bridge Road
+    city: London
+    postcode: SW15 2NA
+    phone: 020 3011 0830
+    website: https://www.creaturecomforts.co.uk/locations/putney
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00; Su 10:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-st-albans
+    name: Creature Comforts Vets St. Albans
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.751223
+    lon: -0.332183
+    street: 91 Victoria Street
+    city: St Albans
+    postcode: AL1 3TJ
+    phone: 01727 582 020
+    website: https://www.creaturecomforts.co.uk/locations/st-albans
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-st-johns-wood
+    name: Creature Comforts Vets St. John’s Wood
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.5317
+    lon: -0.1682
+    street: 9-11 St. John’s Wood High Street
+    city: London
+    postcode: NW8 7NG
+    phone: 020 7871 8472
+    website: https://www.creaturecomforts.co.uk/locations/st-johns-wood
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00; Su 10:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-tunbridge-wells
+    name: Creature Comforts Vets Tunbridge Wells
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.131386
+    lon: 0.263065
+    street: 45-47 Mount Pleasant Road, Tunbridge Wells
+    city: Kent
+    postcode: TN1 1PN
+    phone: 01892 257021
+    website: https://www.creaturecomforts.co.uk/locations/tunbridge-wells
+    operator: Creature Comforts
+    brand: Creature Comforts
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-twickenham
+    name: Creature Comforts Vets Twickenham
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.447774
+    lon: -0.329055
+    street: 33-35 London Road
+    city: Twickenham
+    postcode: TW1 3SZ
+    phone: 020 3011 7975
+    website: https://www.creaturecomforts.co.uk/locations/twickenham
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.
+  - id: creature-comforts-west-hampstead
+    name: Creature Comforts Vets West Hampstead
+    source: curated
+    verified: true
+    selections:
+      - vet
+    lat: 51.555132
+    lon: -0.196672
+    street: 39 Fortune Green Rd, West Hampstead
+    city: London
+    postcode: NW6 1DR
+    phone: 020 3011 0523
+    website: https://www.creaturecomforts.co.uk/locations/west-hampstead
+    operator: Creature Comforts
+    brand: Creature Comforts
+    opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
+    dog_policy: yes
+    checked_on: 2026-12-17
+    notes: Creature Comforts Vets clinic. Membership plans and online booking
+      available on creaturecomforts.co.uk.

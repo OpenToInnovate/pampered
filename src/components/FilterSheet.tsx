@@ -1,12 +1,10 @@
 /**
- * The calm, on-demand filter sheet. Moves secondary controls (Open now,
- * Dogs inside, Off-lead, Sort, Data sources, Your vet) out of the drawer's
- * permanent header stack so the map and place cards breathe.
+ * Calm, clutter-free filter sheet: quick dog-friendly filters, list sort order,
+ * and registered veterinary provider picker.
  */
-import { createEffect, For, onCleanup, Show } from "solid-js";
+import { createEffect, onCleanup, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import type { PolicyFilter } from "~/lib/search";
-import { SOURCE_CATALOG } from "~/lib/sources";
 
 export default function FilterSheet(props: {
   open: boolean;
@@ -14,21 +12,13 @@ export default function FilterSheet(props: {
   openNow: boolean;
   policy: PolicyFilter;
   order: "near" | "name";
-  near: boolean;
-  locating: boolean;
-  activeSources: readonly string[];
-  sourceCounts: Record<string, number>;
   vetPicker?: JSX.Element;
-  shared: boolean;
+  hasVet?: boolean;
   onClose: () => void;
   onToggleOpen: () => void;
   onTogglePolicy: (p: Exclude<PolicyFilter, null>) => void;
   onOrder: (order: "near" | "name") => void;
-  onNear: () => void;
-  onToggleSource: (id: string) => void;
-  onClearSources: () => void;
   onResetAll: () => void;
-  onShare: () => void;
 }) {
   let closeBtn: HTMLButtonElement | undefined;
 
@@ -48,9 +38,8 @@ export default function FilterSheet(props: {
   const activeCount = () =>
     (props.openNow ? 1 : 0) +
     (props.policy ? 1 : 0) +
-    (props.near ? 1 : 0) +
-    (props.order === "near" && !props.near ? 1 : 0) +
-    props.activeSources.length;
+    (props.order === "near" ? 1 : 0) +
+    (props.hasVet ? 1 : 0);
 
   return (
     <Show when={props.open}>
@@ -84,7 +73,7 @@ export default function FilterSheet(props: {
 
           <div class="filter-sheet-body stack">
             <div>
-              <h3 class="filter-section-title">Quick filters</h3>
+              <h3 class="filter-section-title">Show only</h3>
               <div class="filter-pills">
                 <button
                   type="button"
@@ -111,24 +100,11 @@ export default function FilterSheet(props: {
                 >
                   Off-lead
                 </button>
-                <button
-                  type="button"
-                  class="btn filter-pill"
-                  aria-pressed={props.near}
-                  disabled={props.locating}
-                  onClick={props.onNear}
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="3" />
-                    <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-                  </svg>
-                  {props.locating ? "Locating…" : props.near ? "Near me ✓" : "Near me"}
-                </button>
               </div>
             </div>
 
             <div>
-              <h3 class="filter-section-title">Sort results</h3>
+              <h3 class="filter-section-title">Sort list</h3>
               <div class="order-switch" role="group" aria-label="Sort the list">
                 <button
                   type="button"
@@ -155,54 +131,9 @@ export default function FilterSheet(props: {
                 {props.vetPicker}
               </div>
             </Show>
-
-            <details class="filter-sources-details" open={props.activeSources.length > 0}>
-              <summary class="filter-section-title filter-sources-summary">
-                <span>Data sources</span>
-                <Show when={props.activeSources.length > 0}>
-                  <span class="pill pill-good">{props.activeSources.length} active</span>
-                </Show>
-              </summary>
-              <div class="filter-pills" role="group" aria-label="Filter by data source">
-                <button
-                  type="button"
-                  class="chip chip-sm"
-                  classList={{ "chip-active": props.activeSources.length === 0 }}
-                  aria-pressed={props.activeSources.length === 0}
-                  onClick={props.onClearSources}
-                >
-                  All sources
-                </button>
-                <For each={SOURCE_CATALOG}>
-                  {(src) => {
-                    const active = () => props.activeSources.includes(src.id);
-                    const cnt = () => props.sourceCounts[src.id];
-                    return (
-                      <Show when={active() || cnt() == null || cnt()! > 0 || src.id === "natural-england"}>
-                        <button
-                          type="button"
-                          class="chip chip-sm"
-                          classList={{ "chip-active": active() }}
-                          aria-pressed={active()}
-                          onClick={() => props.onToggleSource(src.id)}
-                        >
-                          <span>{src.short}</span>
-                          <Show when={cnt() != null && cnt()! > 0}>
-                            <span class="chip-count">{cnt()}</span>
-                          </Show>
-                        </button>
-                      </Show>
-                    );
-                  }}
-                </For>
-              </div>
-            </details>
           </div>
 
           <div class="row filter-sheet-foot">
-            <button type="button" class="btn" onClick={props.onShare}>
-              {props.shared ? "Link copied ✓" : "Copy link"}
-            </button>
             <button type="button" class="btn btn-primary filter-apply" onClick={props.onClose}>
               Show {props.totalCount.toLocaleString("en-GB")} {props.totalCount === 1 ? "place" : "places"}
             </button>

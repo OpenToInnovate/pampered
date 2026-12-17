@@ -22,6 +22,7 @@ export interface MapPlace {
   primary: string | null;
   selections: string[];
   featured?: boolean;
+  vetProvider?: string | null;
 }
 
 interface Props {

@@ -418,6 +418,9 @@ async function main() {
     overtureClosedSkipped: 0,
     discoveredLondonAdded: 0,
     discoveredLondonEnriched: 0,
+    discoveredGroomersAdded: 0,
+    discoveredGroomersEnriched: 0,
+    groomersReclassified: 0,
     areaHintsAdded: 0,
     curated: 0,
     manual: 0,
@@ -822,6 +825,122 @@ async function main() {
     }
   }
 
+  // ---- Discovered Groomers (Overture wide sweep + official websites) ----
+  const discoveredGroomers = await readJsonSafe(
+    join(ROOT, "data", "discovered", "groomers.json"),
+  );
+  if (discoveredGroomers?.items) {
+    for (const item of discoveredGroomers.items) {
+      const noteLine = item.evidenceSnippet
+        ? `Website confirms grooming: "${item.evidenceSnippet}" (checked ${item.checkedDate ?? builtAt.slice(0, 10)})`
+        : null;
+      const srcTag = item.websiteVerified ? "venue-website" : "overture";
+      const candidates = grid.nearby(item.lat, item.lon);
+      const match = findDuplicateMatch(item, candidates, { radiusM: 100 });
+
+      if (match) {
+        mergeEnrichment(
+          match,
+          {
+            selection: "groomers",
+            overture_id: item.overtureId,
+            phone: item.phone,
+            website: item.website,
+            street: item.street,
+            city: item.city,
+            postcode: item.postcode,
+            brand: item.brand,
+            source_url: item.evidenceUrl ?? null,
+            notes: noteLine,
+          },
+          srcTag,
+        );
+        stats.discoveredGroomersEnriched++;
+        continue;
+      }
+
+      const id = `ov:${item.overtureId}`;
+      const existingById = byIdentity.get(id);
+      if (existingById) {
+        if (!existingById.selections.includes("groomers")) existingById.selections.push("groomers");
+        stats.discoveredGroomersEnriched++;
+        continue;
+      }
+      const row = {
+        id,
+        source: "overture",
+        verified: false,
+        name: item.name,
+        selections: ["groomers"],
+        primary: "groomers",
+        lat: item.lat,
+        lon: item.lon,
+        street: item.street ?? null,
+        city: item.city ?? null,
+        area_hint: null,
+        region: null,
+        postcode: item.postcode ?? null,
+        phone: item.phone ?? null,
+        website: item.website ?? null,
+        instagram: null,
+        image: null,
+        description: null,
+        email: null,
+        facebook: null,
+        wikipedia: null,
+        wikidata: null,
+        mapillary: null,
+        panoramax: null,
+        toilets: null,
+        operator: null,
+        brand: item.brand ?? null,
+        opening_hours: null,
+        dog_policy: "yes",
+        dog_conditional: null,
+        outdoor_seating: null,
+        indoor_seating: null,
+        wheelchair: null,
+        internet_access: null,
+        takeaway: null,
+        diet_vegan: null,
+        diet_vegetarian: null,
+        dog_water: null,
+        dog_treats: null,
+        dog_menu: null,
+        overture_id: item.overtureId,
+        source_url: item.evidenceUrl ?? null,
+        extra_sources: item.websiteVerified ? ["venue-website"] : [],
+        notes: noteLine,
+        provenance: item.evidenceUrl
+          ? `overture:${discoveredGroomers.release ?? "latest"} + website:${item.evidenceUrl} @ ${item.checkedDate ?? builtAt.slice(0, 10)}`
+          : `overture:${discoveredGroomers.release ?? "latest"} @ ${item.checkedDate ?? builtAt.slice(0, 10)}`,
+        osm_updated: null,
+        checked_on: null,
+        created_at: "",
+        updated_at: builtAt,
+      };
+      byIdentity.set(id, row);
+      grid.add(row);
+      stats.discoveredGroomersAdded++;
+    }
+  }
+
+  // ---- Rescue existing pet-shop / daycare / vet rows whose name explicitly offers grooming ----
+  const RECLASSIFY_GROOMER_RE =
+    /\b(?:dog|pet|canine|pooch)\s+groom(?:ing|er|ers|s)?\b|\bgrooming\s+(?:salon|parlour|parlor|studio|spa|centre|center)\b|\b(?:dog|pet)\s+spa\b/i;
+  for (const row of byIdentity.values()) {
+    if (row.selections.includes("groomers")) continue;
+    if (
+      !row.selections.some((s) => s === "pet-shops" || s === "dog-hotels" || s === "vet")
+    ) {
+      continue;
+    }
+    if (row.name && RECLASSIFY_GROOMER_RE.test(row.name)) {
+      row.selections.push("groomers");
+      stats.groomersReclassified++;
+    }
+  }
+
   // ---- Curated ----
   const curated = await loadCuratedPlaces();
   for (const place of curated) {
@@ -835,8 +954,12 @@ async function main() {
 
     for (const [id, existing] of byIdentity) {
       if (existing.source === "curated" || existing.source === "manual") continue;
-      if (distMetres(row.lat, row.lon, existing.lat, existing.lon) > CURATED_DUPLICATE_RADIUS_M) continue;
-      if (!row.name || !existing.name || !namesSimilar(row.name, existing.name)) continue;
+      if (distMetres(row.lat, row.lon, existing.lat, existing.lon) > 180) continue;
+      if (!row.name || !existing.name) continue;
+      const ccMatch =
+        row.name.toLowerCase().includes("creature comforts") &&
+        existing.name.toLowerCase().includes("creature comforts");
+      if (!ccMatch && !namesSimilar(row.name, existing.name)) continue;
       byIdentity.delete(id);
       stats.suppressed.push({ curated: row.id, suppressed: id, name: existing.name });
       if (existing.source === "osm") stats.osmRows--;
@@ -906,6 +1029,11 @@ async function main() {
   if (stats.discoveredLondonAdded || stats.discoveredLondonEnriched) {
     log(
       `  Discovered London websites: +${stats.discoveredLondonAdded} new, ${stats.discoveredLondonEnriched} enriched`,
+    );
+  }
+  if (stats.discoveredGroomersAdded || stats.discoveredGroomersEnriched || stats.groomersReclassified) {
+    log(
+      `  Groomer expansion: +${stats.discoveredGroomersAdded} new, ${stats.discoveredGroomersEnriched} enriched, ${stats.groomersReclassified} reclassified`,
     );
   }
   if (stats.areaHintsAdded) log(`  Area hints: added to ${stats.areaHintsAdded} places`);

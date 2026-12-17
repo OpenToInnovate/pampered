@@ -84,20 +84,16 @@ test("toggling a map-top chip changes the URL and the list", async ({ page }) =>
   await expect(foodDrink).toHaveAttribute("aria-pressed", "true");
 });
 
-test("source filter in filter sheet narrows results and updates URL", async ({ page }) => {
+test("quick policy filter in filter sheet narrows results and updates URL", async ({ page }) => {
   await page.goto("/?sel=walks-parks");
   await expect(page.locator("#results > li").first()).toBeVisible({ timeout: 20_000 });
 
   await page.getByRole("button", { name: /Filters/ }).first().click();
   const dialog = page.getByRole("dialog", { name: "Filters" });
   await expect(dialog).toBeVisible();
-  await dialog.locator("summary").click();
-  const srcGroup = dialog.getByRole("group", { name: "Filter by data source" });
-  const neBtn = srcGroup.getByRole("button", { name: /Natural England/ });
-  if (await neBtn.isVisible().catch(() => false)) {
-    await neBtn.click();
-    await expect(page).toHaveURL(/src=natural-england/);
-  }
+  const insideBtn = dialog.getByRole("button", { name: /Dogs inside/ });
+  await insideBtn.click();
+  await expect(page).toHaveURL(/policy=inside/);
 });
 
 test("search narrows the list and the URL", async ({ page }) => {

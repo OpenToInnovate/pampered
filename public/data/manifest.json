@@ -1,12 +1,12 @@
 {
-  "builtAt": "2026-12-15T10:49:14Z",
-  "total": 45342,
+  "builtAt": "2026-12-17T02:23:23Z",
+  "total": 45583,
   "counts": {
     "food-drink": 1402,
     "dog-parks": 1163,
     "walks-parks": 3008,
-    "groomers": 7270,
-    "vet": 6716,
+    "groomers": 7636,
+    "vet": 6720,
     "pet-shops": 6223,
     "dog-stays": 281,
     "dog-hotels": 7515,
@@ -14,13 +14,14 @@
     "dog-bins": 11345
   },
   "sourceCounts": {
-    "osm": 22577,
+    "osm": 22564,
     "fhrs": 881,
-    "overture": 25904,
-    "venue-website": 568,
+    "overture": 26370,
+    "venue-website": 832,
     "natural-england": 2369,
     "nrw": 173,
-    "naturescot": 103
+    "naturescot": 103,
+    "curated": 17
   },
   "fields": [
     "id",

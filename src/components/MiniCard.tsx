@@ -52,6 +52,7 @@ export default function MiniCard(props: {
           fallback={
             <span
               class="mini-card-cat"
+              classList={{ "cc-brand-badge": p().vetProvider === "creature-comforts" }}
               style={{ "--chip-colour": colourOf(primaryId()) }}
               aria-hidden="true"
             >
