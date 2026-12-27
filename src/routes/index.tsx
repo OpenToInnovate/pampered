@@ -81,6 +81,8 @@ export default function Home() {
   const [locateError, setLocateError] = createSignal<string | null>(null);
   const [tubeData, setTubeData] = createSignal<TubeData | null>(null);
   const [selectedStation, setSelectedStation] = createSignal<TubeStation | null>(null);
+  const [eventsOpen, setEventsOpen] = createSignal(false);
+  const [pinnedEvent, setPinnedEvent] = createSignal<DogEvent | null>(null);
 
   const commit = (v: ViewState, replace: boolean) => {
     navigate(`/${serialiseView(v)}`, { replace, scroll: false });
@@ -269,8 +271,6 @@ export default function Home() {
   const [drawerOpen, setDrawerOpen] = createSignal(false);
   const [searchOpen, setSearchOpen] = createSignal(false);
   const [filterOpen, setFilterOpen] = createSignal(false);
-  const [eventsOpen, setEventsOpen] = createSignal(false);
-  const [pinnedEvent, setPinnedEvent] = createSignal<DogEvent | null>(null);
 
   const openSuggestPlace = () => {
     const centre = currentView().at ?? FALLBACK_CENTRE;
