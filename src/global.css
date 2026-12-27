@@ -885,22 +885,35 @@ body:has(.finder) .site-footer {
   margin: 20px 0 0;
 }
 
-/* On a phone the search box lives in the header pill and the secondary tools
-   live in the drawer, while the category chips rail stays directly on the map
-   right below the floating header for one-tap access. */
+/* On a phone the search box lives in the header pill and secondary filters
+   live in the Filters sheet, while the category chips rail and Events today
+   pill stay directly on the map below the floating header for one-tap access. */
 @media (max-width: 719.98px) {
   .finder .finder-overlay {
     top: calc(var(--safe-top) + 64px);
     padding: 4px calc(var(--safe-right) + 8px) 0 calc(var(--safe-left) + 8px);
+    gap: 6px;
   }
 
-  .finder .finder-overlay .search-bar,
-  .finder .finder-overlay .finder-tools {
+  .finder .finder-overlay .search-bar {
     display: none;
   }
 
+  .finder .finder-overlay .finder-tools {
+    display: flex;
+    padding: 0 8px 4px;
+  }
+
+  .finder .finder-overlay .finder-tools > :not(.events-today-pill) {
+    display: none;
+  }
+
+  .finder .finder-overlay .events-today-pill {
+    box-shadow: var(--shadow-2);
+  }
+
   .finder .finder-overlay .chips {
-    padding: 2px 8px 6px;
+    padding: 2px 8px 2px;
   }
 }
 

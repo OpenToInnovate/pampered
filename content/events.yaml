@@ -137,3 +137,63 @@ events:
     source_url: https://www.royalparks.org.uk/visit/parks/hyde-park
     verified: true
     dog_policy: yes
+
+  - id: london-mile-end-dog-agility
+    title: Mile End Park Dog Agility Trail
+    kind: activity
+    daily: true
+    location: Mile End Park Dog Agility Trail
+    city: London
+    lat: 51.5211
+    lon: -0.0353
+    summary: Dedicated East London outdoor dog agility trail mapped in OpenStreetMap — open daily for free training, jumping and play along Regent's Canal.
+    source_label: OpenStreetMap
+    source_url: https://www.openstreetmap.org/way/412801004
+    verified: true
+    dog_policy: off_leash
+
+  - id: london-regents-park-daily-walk
+    title: The Regent's Park Loop
+    kind: walk
+    daily: true
+    start_time: "05:00"
+    end_time: "21:30"
+    location: The Regent's Park (near Baker Street)
+    city: London
+    lat: 51.52259
+    lon: -0.15674
+    summary: Scenic Central London loop through gardens, tree-lined avenues and open grass near Baker Street. Keep dogs on a lead near ornamental gardens and wildlife.
+    source_label: Royal Parks
+    source_url: https://www.royalparks.org.uk/visit/parks/the-regents-park
+    verified: true
+    dog_policy: yes
+
+  - id: london-dulwich-upper-wood-walk
+    title: Dulwich Upper Wood Nature Walk
+    kind: walk
+    daily: true
+    location: Dulwich Upper Wood
+    city: London
+    lat: 51.424
+    lon: -0.0781
+    summary: Quiet South East London ancient woodland Local Nature Reserve, ideal for a shady daily sniff-and-stroll away from busy roads.
+    source_label: Natural England
+    source_url: https://www.gov.uk/government/organisations/natural-england
+    verified: true
+    dog_policy: leashed
+
+  - id: london-greenwich-park-daily-walk
+    title: Greenwich Park Hilltop Walk
+    kind: walk
+    daily: true
+    start_time: "06:00"
+    end_time: "18:00"
+    location: Greenwich Park
+    city: London
+    lat: 51.4772
+    lon: 0.0011
+    summary: Iconic South East London park with Thames skyline views and broad grassy trails. Follow posted lead notices near the deer enclosure and gardens.
+    source_label: Royal Parks
+    source_url: https://www.royalparks.org.uk/visit/parks/greenwich-park
+    verified: true
+    dog_policy: yes

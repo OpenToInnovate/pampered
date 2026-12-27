@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
 import {
   buildLiveOpenToday,
@@ -168,5 +171,51 @@ describe("live walks and open-today lists", () => {
     const sundayNoon = new Date("2026-12-27T12:00:00Z");
     const open = buildLiveOpenToday(records, [-0.1276, 51.5074], sundayNoon);
     expect(open.map((x) => x.place.id)).toEqual(["pub:open"]);
+  });
+});
+
+describe("content/events.yaml integrity", () => {
+  it("has valid London entries and reliable daily coverage every day of the week", () => {
+    const raw = readFileSync(join(process.cwd(), "content", "events.yaml"), "utf8");
+    const doc = parse(raw) as { events: Array<Record<string, unknown>> };
+    expect(Array.isArray(doc.events)).toBe(true);
+    expect(doc.events.length).toBeGreaterThanOrEqual(8);
+
+    const ids = new Set<string>();
+    const parsed: DogEvent[] = [];
+    for (const e of doc.events) {
+      const id = String(e.id ?? "");
+      expect(id.length).toBeGreaterThan(0);
+      expect(ids.has(id)).toBe(false);
+      ids.add(id);
+      expect(Number.isFinite(Number(e.lat))).toBe(true);
+      expect(Number.isFinite(Number(e.lon))).toBe(true);
+      expect(Number(e.lat)).toBeGreaterThan(51.2);
+      expect(Number(e.lat)).toBeLessThan(51.8);
+      expect(Number(e.lon)).toBeGreaterThan(-0.6);
+      expect(Number(e.lon)).toBeLessThan(0.4);
+      expect(String(e.source_url ?? "")).toMatch(/^https:\/\//);
+      expect(e.daily === true || Array.isArray(e.days) || typeof e.date === "string").toBe(true);
+      parsed.push({
+        id,
+        title: String(e.title),
+        kind: e.kind as DogEvent["kind"],
+        date: typeof e.date === "string" ? e.date : undefined,
+        days: Array.isArray(e.days) ? e.days.map(String) : undefined,
+        daily: e.daily === true,
+        location: String(e.location),
+        lat: Number(e.lat),
+        lon: Number(e.lon),
+        summary: String(e.summary),
+        verified: e.verified === true,
+      });
+    }
+
+    // 2026-12-21..2026-12-27 covers Monday through Sunday
+    for (let day = 21; day <= 27; day++) {
+      const d = new Date(`2026-12-${day}T10:00:00Z`);
+      const list = eventsForDate(parsed, [-0.1276, 51.5074], d);
+      expect(list.length).toBeGreaterThanOrEqual(5);
+    }
   });
 });

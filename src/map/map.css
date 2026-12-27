@@ -1752,3 +1752,10 @@
   padding: 18px 8px;
   text-align: center;
 }
+
+.events-foot {
+  padding: 10px 16px calc(10px + var(--safe-bottom));
+  border-top: 1px solid var(--line);
+  text-align: center;
+  background: var(--surface);
+}

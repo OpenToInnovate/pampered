@@ -348,6 +348,12 @@ export default function EventsTodaySheet(props: {
               </Show>
             </Show>
           </div>
+          <Show when={registry()?.builtAt}>
+            <div class="events-foot tiny muted">
+              London feed · {registry()!.events.length} listings · Updated{" "}
+              {registry()!.builtAt.slice(0, 10)}
+            </div>
+          </Show>
         </section>
       </div>
     </Show>

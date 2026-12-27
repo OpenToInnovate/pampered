@@ -218,23 +218,117 @@ export function buildLiveOpenToday(
     .map(({ place, label }) => ({ place, label }));
 }
 
+const EVENTS_CACHE = "pampered-events-v1";
+const EVENTS_URL = "/data/events.json";
+const VALID_KINDS = new Set<EventKind>(["walk", "activity", "event", "run"]);
+
+function normaliseEvent(raw: unknown): DogEvent | null {
+  if (!raw || typeof raw !== "object") return null;
+  const e = raw as Record<string, unknown>;
+  const id = typeof e.id === "string" ? e.id.trim() : "";
+  const title = typeof e.title === "string" ? e.title.trim() : "";
+  const location = typeof e.location === "string" ? e.location.trim() : "";
+  const lat = Number(e.lat);
+  const lon = Number(e.lon);
+  if (!id || !title || !location || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const kindRaw = typeof e.kind === "string" ? e.kind : "event";
+  const kind: EventKind = VALID_KINDS.has(kindRaw as EventKind) ? (kindRaw as EventKind) : "event";
+  const days = Array.isArray(e.days)
+    ? e.days.map((d) => String(d).toLowerCase()).filter((d) => WEEKDAYS.includes(d as (typeof WEEKDAYS)[number]))
+    : undefined;
+  return {
+    id,
+    title,
+    kind,
+    ...(typeof e.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? { date: e.date } : {}),
+    ...(days?.length ? { days } : {}),
+    ...(e.daily === true ? { daily: true } : {}),
+    ...(typeof e.startTime === "string" ? { startTime: e.startTime } : {}),
+    ...(typeof e.endTime === "string" ? { endTime: e.endTime } : {}),
+    location,
+    ...(typeof e.city === "string" ? { city: e.city } : {}),
+    lat,
+    lon,
+    summary: typeof e.summary === "string" ? e.summary : "",
+    ...(typeof e.sourceLabel === "string" ? { sourceLabel: e.sourceLabel } : {}),
+    ...(typeof e.sourceUrl === "string" && e.sourceUrl.startsWith("https://") ? { sourceUrl: e.sourceUrl } : {}),
+    verified: e.verified === true,
+    ...(typeof e.dogPolicy === "string" ? { dogPolicy: e.dogPolicy } : {}),
+  };
+}
+
+function parseEventsRegistry(body: unknown): EventsRegistry {
+  const value = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const rawList = Array.isArray(value.events) ? value.events : [];
+  const events: DogEvent[] = [];
+  const seen = new Set<string>();
+  for (const item of rawList) {
+    const ev = normaliseEvent(item);
+    if (ev && !seen.has(ev.id)) {
+      seen.add(ev.id);
+      events.push(ev);
+    }
+  }
+  return {
+    builtAt: typeof value.builtAt === "string" ? value.builtAt : "",
+    events,
+  };
+}
+
+async function readEventsCache(): Promise<EventsRegistry | null> {
+  if (typeof caches === "undefined") return null;
+  try {
+    const cache = await caches.open(EVENTS_CACHE);
+    const hit = await cache.match(EVENTS_URL);
+    if (!hit) return null;
+    const registry = parseEventsRegistry(await hit.json());
+    return registry.events.length ? registry : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeEventsCache(registry: EventsRegistry): Promise<void> {
+  if (typeof caches === "undefined") return;
+  try {
+    const cache = await caches.open(EVENTS_CACHE);
+    await cache.put(
+      EVENTS_URL,
+      new Response(JSON.stringify(registry), {
+        headers: { "content-type": "application/json" },
+      }),
+    );
+  } catch {
+    // Quota or private browsing must never break the sheet.
+  }
+}
+
 export async function loadEvents(): Promise<EventsRegistry> {
   if (cachedRegistry) return cachedRegistry;
   if (inflight) return inflight;
-  inflight = fetch("/data/events.json", { cache: "no-cache" })
-    .then(async (res) => {
-      if (!res.ok) throw new Error(`/data/events.json responded ${res.status}`);
-      const body = (await res.json()) as EventsRegistry;
-      const registry: EventsRegistry = {
-        builtAt: body.builtAt ?? "",
-        events: Array.isArray(body.events) ? body.events : [],
-      };
+  inflight = (async () => {
+    try {
+      const res = await fetch(EVENTS_URL, {
+        cache: "no-cache",
+        signal: typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(8000) : undefined,
+      });
+      if (!res.ok) throw new Error(`${EVENTS_URL} responded ${res.status}`);
+      const registry = parseEventsRegistry(await res.json());
+      if (!registry.events.length) throw new Error(`${EVENTS_URL} returned no valid events`);
       cachedRegistry = registry;
+      void writeEventsCache(registry);
       return registry;
-    })
-    .finally(() => {
+    } catch (err) {
+      const cached = await readEventsCache();
+      if (cached) {
+        cachedRegistry = cached;
+        return cached;
+      }
+      throw err instanceof Error ? err : new Error("Could not load events feed");
+    } finally {
       inflight = null;
-    });
+    }
+  })();
   return inflight;
 }
 
