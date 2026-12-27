@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { CLUSTER_SIZE, PIN_HEIGHT, PIN_WIDTH, clusterBadgeSvg, gamePinSvg } from "../src/map/game-pins";
+import {
+  CLUSTER_SIZE,
+  PIN_HEIGHT,
+  PIN_WIDTH,
+  clusterBadgeSvg,
+  gamePinSvg,
+  inferFoodDrinkGlyph,
+} from "../src/map/game-pins";
 import {
   INTERCHANGE_BADGE_W,
   SINGLE_BADGE_W,
@@ -10,12 +17,24 @@ import {
 } from "../src/map/tube";
 
 describe("game-pins", () => {
-  it("renders a sticker-bordered drop-pin containing the selection colour and glyph", () => {
+  it("renders a sticker-bordered drop-pin with an inner medallion containing the selection colour and glyph", () => {
     const svg = gamePinSvg("#21768B", "fork");
     expect(svg).toContain(`viewBox="0 0 ${PIN_WIDTH} ${PIN_HEIGHT}"`);
     expect(svg).toContain('fill="#21768B"');
     expect(svg).toContain("<ellipse");
+    expect(svg).toContain('<circle cx="38" cy="36" r="16.5" fill="#FFFFFF"');
     expect(svg).not.toContain("#FFD23F");
+  });
+
+  it("infers specific food-drink glyphs for pubs, cafes, bars, ice cream, and restaurants", () => {
+    expect(inferFoodDrinkGlyph({ name: "The Dog & Duck Pub" })).toBe("pint");
+    expect(inferFoodDrinkGlyph({ name: "Camden Town Brewery Taproom" })).toBe("pint");
+    expect(inferFoodDrinkGlyph({ name: "Monmouth Coffee" })).toBe("cup");
+    expect(inferFoodDrinkGlyph({ name: "Gail's Bakery" })).toBe("cup");
+    expect(inferFoodDrinkGlyph({ name: "Amorino Gelato" })).toBe("cone");
+    expect(inferFoodDrinkGlyph({ name: "Sager + Wilde Wine Bar" })).toBe("glass");
+    expect(inferFoodDrinkGlyph({ name: "Dishoom King's Cross" })).toBe("fork");
+    expect(inferFoodDrinkGlyph({ name: "The Juice Bar" })).toBe("fork");
   });
 
   it("adds a golden perk star when starred and a golden aura/crown when selected", () => {

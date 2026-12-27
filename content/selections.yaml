@@ -109,7 +109,7 @@ selections:
     group: outside
     icon: tree
     colour: "#1D7D1D"
-    default: false
+    default: true
     minzoom: 10
     blurb: Dog-friendly parks, beaches, Country Parks, forests and nature reserves from OpenStreetMap and UK open datasets.
     osm:
@@ -129,6 +129,19 @@ selections:
             dog: [no]
 
   # -------------------------------------------------------------- care supplies
+  - id: vet
+    label: Vets and animal hospitals that welcome dogs
+    short: Vet
+    group: care
+    icon: cross
+    colour: "#CB3030"
+    default: true
+    minzoom: 11
+    blurb: Veterinary practices and animal hospitals from OpenStreetMap and Overture Maps.
+    osm:
+      tags:
+        amenity: [veterinary, animal_hospital]
+
   - id: groomers
     label: Dog groomers and grooming salons
     short: Groomers
@@ -147,19 +160,6 @@ selections:
         - tags:
             shop: [beauty]
             dog: [yes, permitted, designated]
-
-  - id: vet
-    label: Vets and animal hospitals that welcome dogs
-    short: Vet
-    group: care
-    icon: cross
-    colour: "#CB3030"
-    default: false
-    minzoom: 12
-    blurb: Veterinary practices and animal hospitals from OpenStreetMap and Overture Maps.
-    osm:
-      tags:
-        amenity: [veterinary, animal_hospital]
 
   - id: pet-shops
     label: Pet shops and supply stores

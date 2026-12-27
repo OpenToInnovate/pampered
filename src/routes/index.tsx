@@ -18,6 +18,7 @@ import {
   Show,
 } from "solid-js";
 import DirectionsPanel from "~/components/DirectionsPanel";
+import EventsTodaySheet from "~/components/EventsTodaySheet";
 import FilterSheet from "~/components/FilterSheet";
 import MiniCard from "~/components/MiniCard";
 import NavigationHud from "~/components/NavigationHud";
@@ -35,6 +36,7 @@ import VetPicker, { createVetRegistry } from "~/components/VetPicker";
 import { selections } from "~/content/selections";
 import { hydrateMyVet, myVet, providerById, setMyVet } from "~/content/vets";
 import { loadSelections } from "~/lib/dataset";
+import { eventToPlace, type DogEvent } from "~/lib/events";
 import { distMetres, type Bbox, type LonLat } from "~/lib/geo";
 import { findPitStopsAlongRoute, isOffRoute, projectOntoRoute } from "~/lib/navigation";
 import {
@@ -170,8 +172,8 @@ export default function Home() {
   const allMatched = createMemo<PlaceRecord[]>(() => result().allPlaces);
   const counts = createMemo<Record<string, number>>(() => result().counts);
 
-  const mapPlaces = createMemo<MapPlace[]>(() =>
-    allMatched().map((p) => ({
+  const mapPlaces = createMemo<MapPlace[]>(() => {
+    const base = allMatched().map((p) => ({
       id: p.id,
       name: p.name,
       lat: p.lat,
@@ -180,8 +182,29 @@ export default function Home() {
       selections: p.selections,
       featured: Boolean(p.dogWater || p.dogTreats || p.dogMenu || p.verified),
       vetProvider: p.vetProvider ?? null,
-    })),
-  );
+      cuisine: p.cuisine ?? null,
+      description: p.description ?? null,
+    }));
+    const ev = pinnedEvent();
+    if (ev) {
+      const ep = eventToPlace(ev);
+      if (!base.some((x) => x.id === ep.id)) {
+        base.push({
+          id: ep.id,
+          name: ep.name,
+          lat: ep.lat,
+          lon: ep.lon,
+          primary: ep.primary,
+          selections: ep.selections,
+          featured: true,
+          vetProvider: null,
+          cuisine: null,
+          description: ep.notes ?? null,
+        });
+      }
+    }
+    return base;
+  });
 
   const stationNearbyCount = createMemo(() => {
     const st = selectedStation();
@@ -220,13 +243,19 @@ export default function Home() {
   });
 
   const selectedId = createMemo(() => view().place);
-  const selectedPlace = createMemo<PlaceRecord | null>(
-    () => allMatched().find((p) => p.id === selectedId()) ?? null,
-  );
+  const selectedPlace = createMemo<PlaceRecord | null>(() => {
+    const id = selectedId();
+    if (!id) return null;
+    const ev = pinnedEvent();
+    if (ev && `event:${ev.id}` === id) return eventToPlace(ev);
+    return allMatched().find((p) => p.id === id) ?? null;
+  });
 
   const directionsTarget = createMemo<PlaceRecord | null>(() => {
     const toId = view().to;
     if (!toId) return null;
+    const ev = pinnedEvent();
+    if (ev && `event:${ev.id}` === toId) return eventToPlace(ev);
     return (records() ?? []).find((p) => p.id === toId) ?? null;
   });
 
@@ -240,6 +269,8 @@ export default function Home() {
   const [drawerOpen, setDrawerOpen] = createSignal(false);
   const [searchOpen, setSearchOpen] = createSignal(false);
   const [filterOpen, setFilterOpen] = createSignal(false);
+  const [eventsOpen, setEventsOpen] = createSignal(false);
+  const [pinnedEvent, setPinnedEvent] = createSignal<DogEvent | null>(null);
 
   const openSuggestPlace = () => {
     const centre = currentView().at ?? FALLBACK_CENTRE;
@@ -263,6 +294,53 @@ export default function Home() {
     if (!id) return "";
     return `/p/${encodeURIComponent(id)}${location.search}`;
   });
+
+  const handlePinpointEvent = (ev: DogEvent) => {
+    setEventsOpen(false);
+    setSelectedStation(null);
+    setPinnedEvent(ev);
+    const ep = eventToPlace(ev);
+    const sel = view().sel.includes(ep.primary ?? "walks-parks")
+      ? view().sel
+      : [...view().sel, ep.primary ?? "walks-parks"];
+    commit(
+      {
+        ...currentView(),
+        at: [ev.lon, ev.lat],
+        zoom: 14.5,
+        sel,
+        place: ep.id,
+        to: null,
+      },
+      false,
+    );
+  };
+
+  const handleRouteEvent = (ev: DogEvent) => {
+    setEventsOpen(false);
+    setPinnedEvent(ev);
+    startDirectionsTo(eventToPlace(ev));
+  };
+
+  const handlePinpointPlace = (p: PlaceRecord) => {
+    setEventsOpen(false);
+    setSelectedStation(null);
+    commit(
+      {
+        ...currentView(),
+        at: [p.lon, p.lat],
+        zoom: 15,
+        place: p.id,
+        to: null,
+      },
+      false,
+    );
+  };
+
+  const handleRoutePlace = (p: PlaceRecord) => {
+    setEventsOpen(false);
+    startDirectionsTo(p);
+  };
 
   const onViewport = (b: Bbox, cam: Camera) => {
     if (!alive) return;
@@ -668,6 +746,21 @@ export default function Home() {
             <div class="row finder-tools" role="group" aria-label="Quick filters">
               <button
                 type="button"
+                class="btn quick-pill events-today-pill"
+                aria-haspopup="dialog"
+                aria-expanded={eventsOpen()}
+                onClick={() => setEventsOpen(true)}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4.5" width="18" height="16.5" rx="2.5" />
+                  <line x1="16" y1="2.5" x2="16" y2="6.5" />
+                  <line x1="8" y1="2.5" x2="8" y2="6.5" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+                Events today
+              </button>
+              <button
+                type="button"
                 class="btn quick-pill"
                 aria-pressed={view().openNow}
                 onClick={onToggleOpen}
@@ -932,6 +1025,16 @@ export default function Home() {
         onTogglePolicy={onTogglePolicy}
         onOrder={onOrder}
         onResetAll={resetFilters}
+      />
+      <EventsTodaySheet
+        open={eventsOpen()}
+        centre={currentView().at ?? FALLBACK_CENTRE}
+        records={records() ?? []}
+        onClose={() => setEventsOpen(false)}
+        onPinpointEvent={handlePinpointEvent}
+        onRouteEvent={handleRouteEvent}
+        onPinpointPlace={handlePinpointPlace}
+        onRoutePlace={handleRoutePlace}
       />
       <SearchOverlay
         open={searchOpen()}

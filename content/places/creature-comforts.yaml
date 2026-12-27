@@ -20,7 +20,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-barnet
@@ -40,7 +40,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00; Su 10:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-beaconsfield
@@ -59,7 +59,7 @@ places:
     operator: Creature Comforts
     brand: Creature Comforts
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-beckenham
@@ -79,7 +79,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00; Su 10:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-blackheath
@@ -99,7 +99,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-chelsea
@@ -119,7 +119,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-chiswick
@@ -139,7 +139,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-clapham-junction
@@ -159,7 +159,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-mill-hill
@@ -179,7 +179,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00; Su 10:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-muswell-hill
@@ -199,7 +199,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-notting-hill
@@ -219,7 +219,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00; Su 10:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-putney
@@ -239,7 +239,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00; Su 10:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-st-albans
@@ -259,7 +259,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-st-johns-wood
@@ -279,7 +279,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00; Su 10:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-tunbridge-wells
@@ -298,7 +298,7 @@ places:
     operator: Creature Comforts
     brand: Creature Comforts
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-twickenham
@@ -318,7 +318,7 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.
   - id: creature-comforts-west-hampstead
@@ -338,6 +338,6 @@ places:
     brand: Creature Comforts
     opening_hours: Mo-Fr 08:30-19:00; Sa 09:00-17:00
     dog_policy: yes
-    checked_on: 2026-12-17
+    checked_on: 2026-12-27
     notes: Creature Comforts Vets clinic. Membership plans and online booking
       available on creaturecomforts.co.uk.

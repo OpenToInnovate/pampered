@@ -11,10 +11,12 @@ import type { ExpressionSpecification } from "maplibre-gl";
 import { applyCartoonyStyle } from "./cartoony";
 import {
   CLUSTER_SIZE,
+  FOOD_DRINK_GLYPHS,
   PIN_HEIGHT,
   PIN_WIDTH,
   clusterBadgeSvg,
   gamePinSvg,
+  inferFoodDrinkGlyph,
 } from "./game-pins";
 import { isIconName } from "./icons";
 import { svgToImage } from "./raster";
@@ -49,6 +51,8 @@ export interface PinFeature {
     id: string;
     /** Selection id. Drives the pin colour & category glyph. */
     primary: string;
+    /** Optional sub-glyph for food-drink venues (`pint`, `cup`, `glass`, `cone`, `fork`). */
+    glyph?: string;
     name: string | null;
     /** True when the venue has confirmed perks (water bowl, treats, dog menu, verified). */
     featured?: boolean;
@@ -121,6 +125,15 @@ function raiseDogLayers(map: MLMap): void {
   }
 }
 
+function foodDrinkSpriteExpr(suffix: "" | "-star" | "-sel"): unknown[] {
+  const expr: unknown[] = ["match", ["get", "glyph"]];
+  for (const g of FOOD_DRINK_GLYPHS) {
+    expr.push(g, `pampered-pin-food-drink-${g}${suffix}`);
+  }
+  expr.push(`pampered-pin-food-drink${suffix}`);
+  return expr;
+}
+
 function pinImageExpression(
   styles: SelectionStyle[],
   selectedOnly = false,
@@ -130,9 +143,17 @@ function pinImageExpression(
       ? "pampered-pin-unknown-sel"
       : "pampered-pin-unknown") as unknown as ExpressionSpecification;
   }
+  const hasFoodDrink = styles.some((s) => s.id === "food-drink");
   if (selectedOnly) {
     const expr: unknown[] = ["match", ["get", "primary"]];
-    for (const s of styles) expr.push(s.id, `pampered-pin-${s.id}-sel`);
+    for (const s of styles) {
+      expr.push(
+        s.id,
+        s.id === "food-drink" && hasFoodDrink
+          ? foodDrinkSpriteExpr("-sel")
+          : `pampered-pin-${s.id}-sel`,
+      );
+    }
     expr.push("pampered-pin-unknown-sel");
     return [
       "case",
@@ -144,8 +165,16 @@ function pinImageExpression(
   const regular: unknown[] = ["match", ["get", "primary"]];
   const starred: unknown[] = ["match", ["get", "primary"]];
   for (const s of styles) {
-    regular.push(s.id, `pampered-pin-${s.id}`);
-    starred.push(s.id, `pampered-pin-${s.id}-star`);
+    regular.push(
+      s.id,
+      s.id === "food-drink" && hasFoodDrink ? foodDrinkSpriteExpr("") : `pampered-pin-${s.id}`,
+    );
+    starred.push(
+      s.id,
+      s.id === "food-drink" && hasFoodDrink
+        ? foodDrinkSpriteExpr("-star")
+        : `pampered-pin-${s.id}-star`,
+    );
   }
   regular.push("pampered-pin-unknown");
   starred.push("pampered-pin-unknown-star");
@@ -436,8 +465,8 @@ export async function createMap(
           type: "geojson",
           data: { type: "FeatureCollection", features: [] },
           cluster: true,
-          clusterMaxZoom: 14,
-          clusterRadius: 48,
+          clusterMaxZoom: 13,
+          clusterRadius: 38,
         });
         map.addSource(SELECTED_SOURCE_ID, {
           type: "geojson",
@@ -473,11 +502,25 @@ export async function createMap(
         await Promise.all(
           styles.flatMap((s) => {
             const icon = s.icon && isIconName(s.icon) ? s.icon : "paw";
-            return [
+            const base = [
               registerPinSprite(`pampered-pin-${s.id}`, s.colour, icon),
               registerPinSprite(`pampered-pin-${s.id}-star`, s.colour, icon, { starred: true }),
               registerPinSprite(`pampered-pin-${s.id}-sel`, s.colour, icon, { selected: true }),
             ];
+            if (s.id === "food-drink") {
+              for (const g of FOOD_DRINK_GLYPHS) {
+                base.push(
+                  registerPinSprite(`pampered-pin-food-drink-${g}`, s.colour, g),
+                  registerPinSprite(`pampered-pin-food-drink-${g}-star`, s.colour, g, {
+                    starred: true,
+                  }),
+                  registerPinSprite(`pampered-pin-food-drink-${g}-sel`, s.colour, g, {
+                    selected: true,
+                  }),
+                );
+              }
+            }
+            return base;
           }),
         );
 
@@ -529,7 +572,7 @@ export async function createMap(
           layout: {
             "icon-image": pinImageExpression(styles, false),
             "icon-anchor": "bottom",
-            "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.64, 13.5, 0.84, 17, 1.04],
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.68, 13.5, 0.88, 17, 1.08],
             "icon-allow-overlap": true,
             "icon-ignore-placement": true,
             "icon-padding": 1,
@@ -702,6 +745,8 @@ export function toPinFeatures(
     selections: string[];
     featured?: boolean;
     vetProvider?: string | null;
+    cuisine?: string | null;
+    description?: string | null;
   }[],
   fallbackPrimary: (ids: readonly string[]) => string | null,
 ): PinFeature[] {
@@ -709,11 +754,13 @@ export function toPinFeatures(
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon))
     .map((p) => {
       const primary = p.primary ?? fallbackPrimary(p.selections) ?? "unknown";
+      const glyph = primary === "food-drink" ? inferFoodDrinkGlyph(p) : undefined;
       return {
         type: "Feature" as const,
         properties: {
           id: p.id,
           primary,
+          ...(glyph ? { glyph } : {}),
           name: p.name,
           featured: !!p.featured,
           vetProvider: p.vetProvider ?? null,

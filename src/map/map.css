@@ -1607,3 +1607,148 @@
     transform: none;
   }
 }
+
+/* ----------------------------------------------------------- events today */
+
+.events-today-pill {
+  background: linear-gradient(180deg, #fff5d6, #ffe5a3);
+  border-color: #d69e2e;
+  color: #3d2807;
+  font-weight: 700;
+}
+
+.events-today-pill:hover {
+  background: #ffe094;
+}
+
+.events-sheet {
+  max-height: min(86vh, 720px);
+  display: flex;
+  flex-direction: column;
+}
+
+.events-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.events-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 0 16px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--line);
+}
+
+.events-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.events-tab {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.events-tab-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.events-body {
+  overflow-y: auto;
+  padding: 14px 16px 20px;
+}
+
+.events-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.event-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.event-card-top {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.event-kind {
+  font-weight: 700;
+}
+
+.event-kind-walk {
+  background: #e6f5ec;
+  color: #165e3a;
+}
+
+.event-kind-run {
+  background: #e8f1fb;
+  color: #1d4e89;
+}
+
+.event-kind-activity,
+.event-kind-event {
+  background: #fff3d9;
+  color: #7a4b00;
+}
+
+.event-card-title {
+  margin: 2px 0 0;
+  font-size: 0.98rem;
+  line-height: 1.25;
+}
+
+.event-card-loc,
+.event-card-summary {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.event-card-actions {
+  margin-top: 4px;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.event-btn {
+  min-height: 44px;
+  padding: 0 14px;
+}
+
+.event-source-link {
+  margin-left: auto;
+  color: var(--ink-3);
+  text-decoration: underline;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.events-empty,
+.events-loading {
+  padding: 18px 8px;
+  text-align: center;
+}

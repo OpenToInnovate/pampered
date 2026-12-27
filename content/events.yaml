@@ -1,0 +1,139 @@
+# Curated and recurring dog-friendly walks, activities and events.
+# Published to `public/data/events.json` by `npm run build:data`.
+#
+# Rules:
+# - Every entry carries real coordinates from our OSM / Natural England / TfL
+#   dataset and a real `source_url` so visitors can confirm times before setting out.
+# - Use `date: "YYYY-MM-DD"` for a one-off dated event, `days: [saturday]` for
+#   weekly recurring events, or `daily: true` for every-day activities.
+# - Never invent an event, time or location.
+
+version: 1
+events:
+  - id: london-sighthound-sundays-beckenham
+    title: Sighthound Sundays Social Walk
+    kind: walk
+    days: [sunday]
+    start_time: "10:00"
+    end_time: "12:00"
+    location: Beckenham Place Park
+    city: London
+    lat: 51.4187
+    lon: -0.0131
+    summary: Community Sunday social walk for greyhounds, whippets, lurchers and friendly sighthounds. Check the organiser page for the exact meeting point and seasonal dates.
+    source_label: Sighthound Sundays
+    source_url: https://sighthoundsundays.com/
+    verified: true
+    dog_policy: off_leash
+
+  - id: london-battersea-park-sunday-walk
+    title: Battersea Park Dog Walk Hub
+    kind: walk
+    days: [sunday, saturday]
+    start_time: "09:00"
+    end_time: "11:30"
+    location: Battersea Park
+    city: London
+    lat: 51.4807
+    lon: -0.15
+    summary: Popular weekend morning dog walk meeting spot around the park paths and cafés. Check Walk With Pawla or Meetup for scheduled hosted walks this weekend.
+    source_label: Walk With Pawla
+    source_url: https://www.meetup.com/
+    verified: false
+    dog_policy: off_leash
+
+  - id: london-hampstead-heath-pack-walk
+    title: Hampstead Heath Social Dog Walk
+    kind: walk
+    days: [sunday]
+    start_time: "10:00"
+    end_time: "12:00"
+    location: Hampstead Heath (near Hampstead station)
+    city: London
+    lat: 51.5566
+    lon: -0.17843
+    summary: Classic North London Sunday walk across the Heath. Hosted pack walks run periodically — check the organiser listing for this week's exact meet-up time and route.
+    source_label: The Dog Vine
+    source_url: https://thedogvine.com/
+    verified: false
+    dog_policy: off_leash
+
+  - id: london-clapham-common-morning-meetup
+    title: Clapham Common Morning Dog Meet
+    kind: activity
+    days: [saturday, sunday]
+    start_time: "09:30"
+    end_time: "11:00"
+    location: Clapham Common
+    city: London
+    lat: 51.4575
+    lon: -0.15
+    summary: Lively weekend morning socialising across Clapham Common's open grass and paths, with dog-friendly cafés nearby.
+    source_label: Natural England
+    source_url: https://www.gov.uk/government/organisations/natural-england
+    verified: false
+    dog_policy: off_leash
+
+  - id: london-greenwich-park-parkrun
+    title: Greenwich Park Saturday 5k (dog-friendly)
+    kind: run
+    days: [saturday]
+    start_time: "09:00"
+    end_time: "10:00"
+    location: Greenwich Park
+    city: London
+    lat: 51.4772
+    lon: 0.0011
+    summary: Weekly 5k parkrun. One dog per runner on a short, handheld, non-extendable lead; confirm current dog-access status on the parkrun event page before travelling.
+    source_label: parkrun UK
+    source_url: https://www.parkrun.org.uk/
+    verified: true
+    dog_policy: leashed
+
+  - id: london-finsbury-park-parkrun
+    title: Finsbury Park Saturday 5k (dog-friendly)
+    kind: run
+    days: [saturday]
+    start_time: "09:00"
+    end_time: "10:00"
+    location: Finsbury Park
+    city: London
+    lat: 51.56483
+    lon: -0.10641
+    summary: Weekly Saturday 5k parkrun near Finsbury Park station. One dog per runner on a short handheld lead; check the event page before heading out.
+    source_label: parkrun UK
+    source_url: https://www.parkrun.org.uk/
+    verified: true
+    dog_policy: leashed
+
+  - id: london-richmond-park-daily-walk
+    title: Richmond Park Scenic Dog Walk
+    kind: walk
+    daily: true
+    start_time: "07:30"
+    end_time: "19:00"
+    location: Richmond Park
+    city: London
+    lat: 51.4386
+    lon: -0.2772
+    summary: Open daily for long scenic walks through ancient woodland and grasslands. Keep dogs on a lead near deer and follow seasonal deer-protection notices.
+    source_label: Royal Parks
+    source_url: https://www.royalparks.org.uk/visit/parks/richmond-park
+    verified: true
+    dog_policy: leashed
+
+  - id: london-hyde-park-walk
+    title: Hyde Park Daily Dog Stroll
+    kind: walk
+    daily: true
+    start_time: "05:00"
+    end_time: "00:00"
+    location: Hyde Park (Hyde Park Corner)
+    city: London
+    lat: 51.50273
+    lon: -0.15432
+    summary: Central London's wide-open park stroll with Serpentine views and plenty of walking loops. Follow posted lead signs in protected wildlife areas.
+    source_label: Royal Parks
+    source_url: https://www.royalparks.org.uk/visit/parks/hyde-park
+    verified: true
+    dog_policy: yes

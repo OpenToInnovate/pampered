@@ -363,13 +363,50 @@ async function main() {
     }),
   );
 
+  // Publish curated and recurring dog-friendly events for "Events today".
+  let eventsList = [];
+  try {
+    const rawEvents = await readFile(join(ROOT, "content", "events.yaml"), "utf8");
+    const parsedEvents = (await import("yaml")).parse(rawEvents);
+    if (Array.isArray(parsedEvents?.events)) {
+      eventsList = parsedEvents.events.map((e) => ({
+        id: String(e.id),
+        title: String(e.title),
+        kind: e.kind ?? "event",
+        ...(e.date ? { date: String(e.date) } : {}),
+        ...(Array.isArray(e.days) ? { days: e.days.map(String) } : {}),
+        ...(e.daily === true ? { daily: true } : {}),
+        ...(e.start_time ? { startTime: String(e.start_time) } : {}),
+        ...(e.end_time ? { endTime: String(e.end_time) } : {}),
+        location: String(e.location),
+        ...(e.city ? { city: String(e.city) } : {}),
+        lat: Number(e.lat),
+        lon: Number(e.lon),
+        summary: String(e.summary ?? ""),
+        ...(e.source_label ? { sourceLabel: String(e.source_label) } : {}),
+        ...(e.source_url ? { sourceUrl: String(e.source_url) } : {}),
+        verified: e.verified === true,
+        ...(e.dog_policy ? { dogPolicy: String(e.dog_policy) } : {}),
+      }));
+    }
+  } catch {
+    // Missing events.yaml simply publishes an empty list.
+  }
+  await writeFile(join(OUT_DIR, "events.json"), JSON.stringify({ builtAt, events: eventsList }));
+
   // A selection that disappears from selections.yaml must take its data file
   // with it: a stale file keeps serving old rows to anybody who still has the
   // URL, and looks like a layer the site does not have. Rebuild mode owns the
   // directory, so it prunes; assemble mode only reads, so it must not touch
   // anything. tube.json is not a selection — the refresh:tube script owns it.
   if (source.mode === "rebuild") {
-    const keep = new Set([...selections.map((s) => `${s.id}.json`), "manifest.json", "tube.json", "vets.json"]);
+    const keep = new Set([
+      ...selections.map((s) => `${s.id}.json`),
+      "manifest.json",
+      "tube.json",
+      "vets.json",
+      "events.json",
+    ]);
     for (const entry of await readdir(OUT_DIR)) {
       if (entry.endsWith(".json") && !keep.has(entry)) {
         await unlink(join(OUT_DIR, entry));

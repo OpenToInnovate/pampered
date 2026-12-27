@@ -20,21 +20,61 @@ const CLUSTER_COLOURS: Record<ClusterTier, { fill: string; rim: string }> = {
   lg: { fill: "#8247E5", rim: "#B185FF" },
 };
 
+/** Sub-icons available for refining `food-drink` pins by venue type. */
+export const FOOD_DRINK_GLYPHS = ["pint", "cup", "glass", "cone", "fork"] as const;
+export type FoodDrinkGlyph = (typeof FOOD_DRINK_GLYPHS)[number];
+
+/**
+ * Picks a more specific marker glyph for food-drink venues (pint for pubs,
+ * cup for cafés/bakeries, glass for wine/cocktail bars, cone for ice cream,
+ * fork for restaurants) so pins tell you what a place is at a glance.
+ */
+export function inferFoodDrinkGlyph(place: {
+  name?: string | null;
+  cuisine?: string | null;
+  description?: string | null;
+}): FoodDrinkGlyph {
+  const hay = `${place.name ?? ""} ${place.cuisine ?? ""} ${place.description ?? ""}`.toLowerCase();
+  if (/ice[\s-]?cream|gelato|sorbet|froyo/.test(hay)) return "cone";
+  if (
+    /\b(coffee|cafe|café|espresso|roaster|roastery|matcha|tea\s*room|tea\s*house|teahouse|patisserie|bakery|bakehouse|boulangerie|sourdough|croissant)\b/.test(
+      hay,
+    )
+  ) {
+    return "cup";
+  }
+  if (
+    /\b(brewery|taproom|brewpub|pub|tavern|inn|arms|alehouse|freehouse|public house|beer garden|cider)\b/.test(
+      hay,
+    )
+  ) {
+    return "pint";
+  }
+  if (/\b(wine\s*bar|cocktail|speakeasy|gin\s*bar|prosecco|champagne|vermouth)\b/.test(hay)) {
+    return "glass";
+  }
+  if (/\bbar\b/.test(hay) && !/\b(coffee|salad|juice|sushi|snack|breakfast)\s*bar\b/.test(hay)) {
+    return "glass";
+  }
+  return "fork";
+}
+
 function renderGlyphSvg(iconName: string, iconColour = "#FFFFFF"): string {
   const def = getIconDef(iconName);
   const safeColour = HEX.test(iconColour) ? iconColour : "#FFFFFF";
   const fillPath = def.fill ? `<path d="${def.fill}" fill="${safeColour}" stroke="none"/>` : "";
   const strokePath = def.stroke
-    ? `<path d="${def.stroke}" fill="none" stroke="${safeColour}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`
+    ? `<path d="${def.stroke}" fill="none" stroke="${safeColour}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`
     : "";
-  // 24x24 icon box scaled 1.25x -> 30x30 centered around (38, 35)
-  return `<g transform="translate(23, 20) scale(1.25)">${fillPath}${strokePath}</g>`;
+  // 24x24 icon box scaled 1.12x -> 26.88x26.88 centered inside the inner medallion at (38, 36)
+  return `<g transform="translate(24.56, 22.56) scale(1.12)">${fillPath}${strokePath}</g>`;
 }
 
 /**
  * Chunky sticker-style game drop-pin anchored at the bottom tip (38, 86).
  * Includes a ground shadow, white sticker border, dark comic outline,
- * glossy top-left sheen, category glyph, and optional perk/hero stars.
+ * high-contrast inner medallion with coloured category glyph, and optional
+ * perk/hero stars.
  */
 export function gamePinSvg(
   colour: string,
@@ -43,7 +83,7 @@ export function gamePinSvg(
 ): string {
   const fill = HEX.test(colour) ? colour : "#21768B";
   const outline = opts?.outlineColour && HEX.test(opts.outlineColour) ? opts.outlineColour : INK;
-  const iconColour = opts?.iconColour && HEX.test(opts.iconColour) ? opts.iconColour : "#FFFFFF";
+  const iconColour = opts?.iconColour && HEX.test(opts.iconColour) ? opts.iconColour : fill;
   const selected = !!opts?.selected;
   const starred = !!opts?.starred;
   const bodyPath = "M38 82 C38 82 14 58 14 36 A24 24 0 1 1 62 36 C62 58 38 82 38 82 Z";
@@ -70,7 +110,8 @@ export function gamePinSvg(
   ${aura}
   <path d="${bodyPath}" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="8" stroke-linejoin="round"/>
   <path d="${bodyPath}" fill="${fill}" stroke="${outline}" stroke-width="3.2" stroke-linejoin="round"/>
-  <path d="M22 28 A17 17 0 0 1 45 19" fill="none" stroke="rgba(255,255,255,0.34)" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="38" cy="36" r="16.5" fill="#FFFFFF" stroke="${outline}" stroke-width="1.8" opacity="0.97"/>
+  <path d="M22 25 A18 18 0 0 1 46 17.5" fill="none" stroke="rgba(255,255,255,0.42)" stroke-width="2.8" stroke-linecap="round"/>
   ${renderGlyphSvg(iconName, iconColour)}
   ${starBadge}
   ${crownStar}

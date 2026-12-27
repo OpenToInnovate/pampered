@@ -23,6 +23,8 @@ export interface MapPlace {
   selections: string[];
   featured?: boolean;
   vetProvider?: string | null;
+  cuisine?: string | null;
+  description?: string | null;
 }
 
 interface Props {
